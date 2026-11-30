@@ -301,6 +301,15 @@ WINDOWS APP
   but the score line. In OBS add a Window Capture and pick
   "[PoolScore.exe]: Pool Score Banner". No cropping needed - the window
   is exactly the size it captures at.
+- OBS can only ever pick up the banner, never the main window. The banner
+  is a window of its own type, so even when OBS cannot find it straight
+  away - the app was already running when OBS started, say - it has
+  nothing else of ours to fall back on. Close the banner and the capture
+  simply finds nothing until you open it again.
+  Coming from 1.5.1 or earlier: open the Window Capture's properties once
+  and pick "[PoolScore.exe]: Pool Score Banner" again, so OBS saves the
+  banner's new window type. Leave Window Match Priority on its default,
+  "Match title, otherwise find window of same type".
 - The race sits between the two scores in brackets: (3) while both sides are
   chasing the same total, and (3/5) - home first - when a handicap has them
   chasing different ones.

@@ -80,6 +80,96 @@ public sealed class BannerForm : Form
     /// <summary>Raised when a scoring key is pressed while the banner has focus.</summary>
     public event EventHandler<(Side Side, int Delta)>? Scored;
 
+    // ------------------------------------------------- a window class of its own
+
+    /// <summary>
+    /// OBS finds its window again by title, class and exe, and when the exact
+    /// one is not to be had it falls back to "a window of the same type" - the
+    /// same class. Left to WinForms, the banner and the main window share one
+    /// class, so OBS could land on the main window instead. Built on a class of
+    /// its own, the banner is the only window of its type: OBS can only ever
+    /// pick the banner, and with the banner closed it finds nothing at all.
+    /// </summary>
+    private const string WindowClass = "PoolScoreBanner";
+
+    private static bool? _classReady;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var parameters = base.CreateParams;
+            if (RegisterWindowClass()) parameters.ClassName = WindowClass;
+            return parameters;
+        }
+    }
+
+    /// <summary>
+    /// Registers the class once, as a plain window that WinForms then builds
+    /// the banner on (it names the result "WindowsForms10.PoolScoreBanner...").
+    /// Global, so WinForms can look it up. If Windows will not have it, the
+    /// banner quietly falls back to the shared class rather than failing.
+    /// </summary>
+    private static bool RegisterWindowClass()
+    {
+        if (_classReady is { } ready) return ready;
+
+        var user32 = Native.GetModuleHandle("user32.dll");
+        var windowClass = new Native.WNDCLASSEX
+        {
+            cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<Native.WNDCLASSEX>(),
+            style = Native.CS_GLOBALCLASS | Native.CS_DBLCLKS,
+            lpfnWndProc = Native.GetProcAddress(user32, "DefWindowProcW"),
+            hInstance = Native.GetModuleHandle(null),
+            hCursor = Native.LoadCursor(IntPtr.Zero, Native.IDC_ARROW),
+            lpszClassName = WindowClass
+        };
+
+        var registered = Native.RegisterClassEx(ref windowClass) != 0
+                         || System.Runtime.InteropServices.Marshal.GetLastWin32Error() == Native.ERROR_CLASS_ALREADY_EXISTS;
+
+        _classReady = registered && windowClass.lpfnWndProc != IntPtr.Zero;
+        return _classReady.Value;
+    }
+
+    private static class Native
+    {
+        public const uint CS_DBLCLKS = 0x0008;
+        public const uint CS_GLOBALCLASS = 0x4000;
+        public const int IDC_ARROW = 32512;
+        public const int ERROR_CLASS_ALREADY_EXISTS = 1410;
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential,
+            CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        public struct WNDCLASSEX
+        {
+            public uint cbSize;
+            public uint style;
+            public IntPtr lpfnWndProc;
+            public int cbClsExtra;
+            public int cbWndExtra;
+            public IntPtr hInstance;
+            public IntPtr hIcon;
+            public IntPtr hCursor;
+            public IntPtr hbrBackground;
+            public string? lpszMenuName;
+            public string lpszClassName;
+            public IntPtr hIconSm;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        public static extern ushort RegisterClassEx(ref WNDCLASSEX windowClass);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        public static extern IntPtr LoadCursor(IntPtr instance, int name);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        public static extern IntPtr GetModuleHandle(string? name);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Ansi)]
+        public static extern IntPtr GetProcAddress(IntPtr module, string name);
+    }
+
     /// <summary>Exact pixel size for the capture, so OBS needs no cropping.</summary>
     public void SetCaptureSize(int width, int height) => ClientSize = new Size(width, height);
 
