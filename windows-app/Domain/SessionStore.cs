@@ -84,6 +84,9 @@ public sealed class SessionFile
 
     /// <summary>Null in files from before the warning, so they pick up the default.</summary>
     public int? LongMatchMinutes { get; set; }
+
+    /// <summary>Null in files from before the edit lock: they open ready to score.</summary>
+    public bool? Editing { get; set; }
     public Dictionary<string, ModeFile> Modes { get; set; } = [];
 }
 

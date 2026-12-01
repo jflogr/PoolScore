@@ -629,7 +629,8 @@
   }
 
   function render(state) {
-    $("heading").textContent = state.heading;
+    // Being set up on the PC: nothing to score yet, and the names may change.
+    $("heading").textContent = state.editing ? "Waiting for match" : state.heading;
     $("pace").textContent = state.pace || "";
 
     game = state.game || "-";

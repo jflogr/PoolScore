@@ -77,10 +77,16 @@ public sealed record ScoreSource(string Id, string Name)
 /// almost always two people scoring the same rack. Says who got there first,
 /// so whoever was refused knows the score already has it.
 /// </summary>
-public sealed record ScoreRefusal(ScoreSource By, TimeSpan Wait)
+public sealed record ScoreRefusal(ScoreSource By, TimeSpan Wait, string? Reason = null)
 {
+    /// <summary>Turned away because the match is still being set up: Start has not been pressed.</summary>
+    public static ScoreRefusal NotStarted(ScoreSource by) =>
+        new(by, TimeSpan.Zero, "The match is being set up. Press Start to begin scoring.");
+
     public string MessageFor(ScoreSource asking)
     {
+        if (Reason is not null) return Reason;
+
         var who = char.ToUpperInvariant(By.Name[0]) + By.Name[1..];
         var seconds = Math.Max(1, (int)Math.Ceiling(Wait.TotalSeconds));
         return $"{who} just updated the score. Try again in {seconds}s if that was another rack.";
@@ -157,6 +163,14 @@ public sealed class Session
 
     public const int DefaultLongMatchMinutes = 25;
 
+    /// <summary>
+    /// The match is being set up. Settings and players can change, nothing can
+    /// be scored, and the banner waits. Start ends it; Edit match brings it
+    /// back. Out of it, everything that would change the match is locked, so
+    /// nobody changes a player or the race by accident mid-game.
+    /// </summary>
+    public bool Editing { get; private set; } = true;
+
     public ModeConfig Config => Modes.Get(ModeKey);
     public ModeState Current => _modes[ModeKey];
     public bool IsRoundRobin => Config.Kind == ModeKind.RoundRobin;
@@ -190,7 +204,8 @@ public sealed class Session
             Mode = ModeKey,
             BreakRule = BreakRule == BreakRule.Winner ? "winner" : "alternate",
             NameStyle = NameStyle == NameStyle.Full ? "full" : "first",
-            LongMatchMinutes = LongMatchMinutes
+            LongMatchMinutes = LongMatchMinutes,
+            Editing = Editing
         };
 
         foreach (var (key, state) in _modes)
@@ -295,6 +310,9 @@ public sealed class Session
 
         // Missing from files saved before the warning existed: they get the default.
         session.LongMatchMinutes = Math.Clamp(file.LongMatchMinutes ?? DefaultLongMatchMinutes, 0, 180);
+
+        // Files from before the lock carry on scoring as they were.
+        session.Editing = file.Editing ?? false;
 
         foreach (var (key, entry) in file.Modes)
         {
@@ -467,6 +485,9 @@ public sealed class Session
     /// </summary>
     public string? CentreAction()
     {
+        // Setting up: Start is the way out, whatever state the score is in.
+        if (Editing) return "Start";
+
         if (IsRoundRobin)
         {
             if (CurrentSet() is not { } current || current.Score.Committed) return null;
@@ -502,10 +523,24 @@ public sealed class Session
         }
     }
 
-    /// <summary>The players are at the table: the match and its first game are on the clock.</summary>
+    /// <summary>
+    /// The players are at the table: setting up is over, and the match and its
+    /// first game are on the clock. Starting again after an edit mid-match
+    /// only unlocks it - the clocks already running are left alone.
+    /// </summary>
     public void StartMatch()
     {
         if (CentreAction() != "Start") return;
+
+        if (Editing)
+        {
+            Editing = false;
+            if (CentreAction() != "Start")
+            {
+                Notify();
+                return;
+            }
+        }
 
         var now = Now;
         if (IsRoundRobin && CurrentSet() is { } current)
@@ -618,6 +653,8 @@ public sealed class Session
     /// </summary>
     public ScoreRefusal? Adjust(Side side, int delta, ScoreSource by)
     {
+        if (Editing) return ScoreRefusal.NotStarted(by);
+
         var now = Now;
 
         if (IsRoundRobin)
@@ -776,6 +813,10 @@ public sealed class Session
             }
 
             RoundRobin.CurrentSet = Config.Schedule.FirstOrDefault()?.Set;
+
+            // A whole evening starting again: back to setting it up, where the
+            // order can be shuffled.
+            Editing = true;
         }
         else
         {
@@ -863,8 +904,78 @@ public sealed class Session
 
     // -------------------------------------------------------------- setup
 
+    /// <summary>Turns setting up on or off. Turning it off is the same as pressing Start.</summary>
+    public void SetEditing(bool editing)
+    {
+        if (editing == Editing) return;
+
+        if (!editing)
+        {
+            StartMatch();
+            return;
+        }
+
+        Editing = true;
+        Notify();
+    }
+
+    /// <summary>
+    /// Why the line-up cannot be shuffled just now, or null if it can. Only
+    /// while setting up, and in a round robin only before anything is
+    /// scored - after that a new order would rewrite who played the sets
+    /// already in.
+    /// </summary>
+    public string? ShuffleProblem()
+    {
+        if (!Editing) return "Press Edit match to change the line-up.";
+        if (Current.Lineup.Count(id => id is not null) < 2) return "Not enough players to shuffle.";
+
+        if (IsRoundRobin && RoundRobin.Scores.Any(score =>
+                score.Committed || score.RacksPlayed > 0 || score.StartedAt is not null))
+        {
+            return "Matches have been played. Reset the scores to shuffle the order.";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Deals the players in the line-up into a random order - the cards drawn
+    /// at the start of the night. Empty slots stay where they are. Always a
+    /// different order from the one before, so pressing it visibly does
+    /// something even with only two players.
+    /// </summary>
+    public bool ShuffleLineup()
+    {
+        if (ShuffleProblem() is not null) return false;
+
+        var lineup = Current.Lineup;
+        var filled = Enumerable.Range(0, lineup.Count).Where(i => lineup[i] is not null).ToList();
+        var players = filled.Select(i => lineup[i]).ToList();
+
+        var dealt = players.ToArray();
+        do Random.Shared.Shuffle(dealt);
+        while (dealt.SequenceEqual(players));
+
+        // A race already won goes in the history under the players who won it.
+        if (!IsRoundRobin) RecordMatch();
+
+        for (var i = 0; i < filled.Count; i++) lineup[filled[i]] = dealt[i];
+
+        if (!IsRoundRobin)
+        {
+            ClearMatch();
+            _lastRack = null;
+        }
+
+        RefreshNames();
+        Notify();
+        return true;
+    }
+
     public void SetMode(string modeKey)
     {
+        if (!Editing) return;
         if (!_modes.ContainsKey(modeKey) || modeKey == ModeKey) return;
 
         ModeKey = modeKey;
@@ -875,14 +986,14 @@ public sealed class Session
 
     public void SetBreakRule(BreakRule rule)
     {
-        if (rule == BreakRule) return;
+        if (!Editing || rule == BreakRule) return;
         BreakRule = rule;
         Notify();
     }
 
     public void SetNameStyle(NameStyle style)
     {
-        if (style == NameStyle) return;
+        if (!Editing || style == NameStyle) return;
         NameStyle = style;
         RefreshNames();
         Notify();
@@ -891,7 +1002,7 @@ public sealed class Session
     public void SetLongMatchMinutes(int minutes)
     {
         var next = Math.Clamp(minutes, 0, 180);
-        if (next == LongMatchMinutes) return;
+        if (!Editing || next == LongMatchMinutes) return;
         LongMatchMinutes = next;
         Notify();
     }
@@ -907,6 +1018,8 @@ public sealed class Session
     /// </summary>
     public void SetTarget(Side side, int target)
     {
+        if (!Editing) return;
+
         var next = Math.Clamp(target, MinTarget, MaxTarget);
 
         if (IsRoundRobin)
@@ -962,6 +1075,8 @@ public sealed class Session
     /// </summary>
     public void AddPlayers(IEnumerable<string> names)
     {
+        if (!Editing) return;
+
         var added = false;
 
         foreach (var name in names)
@@ -983,7 +1098,7 @@ public sealed class Session
     public void RenamePlayer(string id, string name)
     {
         var player = Roster.FirstOrDefault(entry => entry.Id == id);
-        if (player is null) return;
+        if (!Editing || player is null) return;
 
         var trimmed = name.Trim();
         if (trimmed.Length == 0 || trimmed == player.Name) return;
@@ -995,7 +1110,7 @@ public sealed class Session
 
     public void RemovePlayer(string id)
     {
-        if (Roster.All(player => player.Id != id)) return;
+        if (!Editing || Roster.All(player => player.Id != id)) return;
 
         Roster = [.. Roster.Where(player => player.Id != id)];
 
@@ -1026,7 +1141,7 @@ public sealed class Session
     public void SetLineupSlot(int slot, string? rosterId)
     {
         var lineup = Current.Lineup;
-        if (slot < 0 || slot >= lineup.Count) return;
+        if (!Editing || slot < 0 || slot >= lineup.Count) return;
         if (lineup[slot] == rosterId) return;
 
         // A race already won goes in the history under the players who won it.

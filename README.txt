@@ -17,6 +17,36 @@ between - solid for the sets already played, tall for the set being played now,
 with a gap at each round break. Crop the OBS source to the line above it.
 
 -------------------------------------------------------------------
+SETTING UP A MATCH (Windows app)
+-------------------------------------------------------------------
+The bar across the top of the Match settings tab switches between setting up
+and playing: its button says Edit match while you play, and Start while you
+set up. Players and Shuffle player order sit with the line-up.
+
+WHILE SETTING UP
+  - Everything on the Match settings tab can be changed, and so can Players.
+  - Nothing can be scored: the plus and minus are faded, and a press (on the
+    PC, a key, the banner or a phone) just says to press Start.
+  - The banner shows WAITING FOR MATCH instead of names that may not be the
+    ones about to play. Phones say "Waiting for match" too.
+  - Shuffle player order deals the players into a random order - the cards
+    you would otherwise draw. In a round robin it works until the first match
+    is scored (Reset puts it back); in singles and doubles it picks random
+    sides.
+
+START
+  Start - the big button on the scoreboard, or on an allowed phone - ends
+  setting up and starts the match clock. Pressing Edit match again does the
+  same thing.
+
+WHILE PLAYING
+  The settings, the line-up and Players are locked, so nobody changes a
+  player or the race by accident. Press Edit match to change something
+  mid-match: the score and clocks are kept, and Start carries on from there.
+
+A round robin's Reset goes back to setting up, ready for the next night.
+
+-------------------------------------------------------------------
 WHO BREAKS
 -------------------------------------------------------------------
 Setup has a Break setting with two house rules:
@@ -115,7 +145,7 @@ GAME TIMES
   scored within 5 seconds of each other share the time evenly, rather than
   one getting the whole 15 minutes and the rest a second each. Taking one of
   them back gives its share to the ones left.
-- Reset game clock on the toolbar puts the game on the table back to 0:00 -
+- Reset game clock (under the phone code) puts the game on the table back to 0:00 -
   for when a run of taps has left it timing from the wrong moment, or after
   a break. The time it had is simply dropped.
 - The Matches tab lists each set's games under it - the running score, a
@@ -174,13 +204,13 @@ TWO WAYS TO RUN IT
    match (it puts the match and its first game on the clock), then Next match
    - New match in singles and doubles - once a side has won.
 
-   A toolbar under that has Commit, Undo last, Swap break, Players, Banner and
-   Reset - called Clear scores in singles and doubles, where there is only
-   the one score to clear. Players opens the roster in its own window. Below
-   the toolbar are tabs: Match settings, and - in a round robin only - Matches
-   and Player stats.
-   A one-off match has no schedule and keeps no table, so those two are simply
-   not there.
+   Under the scoreboard are the tabs: Match settings, Player stats, and - in a
+   round robin only - Matches. Down the right is the phone code, and under it
+   the buttons used while playing: Swap break, Reset game clock, Reset - called
+   Clear scores in singles and doubles, where there is only the one score to
+   clear - Previous match (round robin, once one is played) and Banner. Players,
+   on the Match settings tab, opens the roster in its own window. The average
+   match, matches left and projected finish run along the very bottom.
 
    "Banner" opens a separate fixed-size window with just the score line in it -
    that is the one to point OBS at (see STREAMING below).

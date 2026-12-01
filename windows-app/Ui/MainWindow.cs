@@ -21,6 +21,12 @@ public sealed class MainWindow : Form
     /// </summary>
     private const int QrSize = 116;
 
+    /// <summary>Behind the Match settings columns: a shade off the page, so the controls read as a form.</summary>
+    private static readonly Color SettingsPanel = ColorTranslator.FromHtml("#d4ddd5");
+
+    /// <summary>The right-hand strip's width inside its padding: wide enough for the commands' labels.</summary>
+    private const int StripWidth = 168;
+
     private static readonly Color Ink = ColorTranslator.FromHtml("#2b3846");
     private static readonly Color Paper = ColorTranslator.FromHtml("#f5f7fa");
 
@@ -32,7 +38,16 @@ public sealed class MainWindow : Form
 
     private readonly Session _session;
     private readonly ScoringPanel _scoring = new();
-    private readonly ToolStrip _commands = new();
+    // The commands used during play, stacked under the phone code.
+    private readonly FlowLayoutPanel _actions = new()
+    {
+        Dock = DockStyle.Top,
+        FlowDirection = FlowDirection.TopDown,
+        WrapContents = false,
+        AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        Padding = new Padding(0, 10, 0, 0)
+    };
     private readonly TabControl _tabs = new();
     private readonly ListView _leaders = NewList();
 
@@ -52,8 +67,70 @@ public sealed class MainWindow : Form
     private ListViewItem? _playingRow;
     private const int TimeColumn = 7;
 
-    private ToolStripButton _undo = null!;
-    private ToolStripButton _reset = null!;
+    private Button _undo = null!;
+    private Button _reset = null!;
+    private Button _bannerButton = null!;
+
+    /// <summary>Over the settings: Edit match while in play, Start while setting up.</summary>
+    private readonly Button _edit = new()
+    {
+        Dock = DockStyle.Right,
+        Width = 170,
+        TabStop = false,
+        FlatStyle = FlatStyle.Flat,
+        TextImageRelation = TextImageRelation.ImageBeforeText,
+        Font = new Font(FontFamily.GenericSansSerif, 11f, FontStyle.Bold)
+    };
+
+    private readonly Button _playersButton = new()
+    {
+        Text = "Players",
+        AutoSize = true,
+        MinimumSize = new Size(256, 36),
+        Margin = new Padding(0, 0, 0, 8),
+        FlatStyle = FlatStyle.System,
+        TabStop = false,
+        Font = new Font(FontFamily.GenericSansSerif, 10.5f)
+    };
+
+    // Match settings: locked while the match is in play.
+    private Control _settings = null!;
+    private readonly Label _lockNote = new()
+    {
+        Dock = DockStyle.Fill,
+        Padding = new Padding(8, 0, 8, 0),
+        TextAlign = ContentAlignment.MiddleLeft,
+        AutoEllipsis = true,
+        ForeColor = Ink,
+        Font = new Font(FontFamily.GenericSansSerif, 10.5f)
+    };
+
+    private readonly Panel _lockBar = new()
+    {
+        Dock = DockStyle.Top,
+        Height = TouchHeight,
+        Padding = new Padding(0, 0, 0, 0),
+        BackColor = ColorTranslator.FromHtml("#e6ebf1")
+    };
+
+    private readonly Button _shuffle = new()
+    {
+        Text = "Shuffle player order",
+        AutoSize = true,
+        MinimumSize = new Size(256, 36),
+        Margin = new Padding(0, 6, 0, 2),
+        FlatStyle = FlatStyle.System,
+        TabStop = false,
+        Font = new Font(FontFamily.GenericSansSerif, 10.5f)
+    };
+
+    private readonly Label _shuffleNote = new()
+    {
+        AutoSize = true,
+        MaximumSize = new Size(260, 0),
+        ForeColor = ColorTranslator.FromHtml("#6b7a8c"),
+        Font = new Font(FontFamily.GenericSansSerif, 9.5f)
+    };
 
     private PlayersDialog? _players;
 
@@ -97,10 +174,10 @@ public sealed class MainWindow : Form
     // How long a turned-away rack's notice stays over the scoreboard.
     private readonly System.Windows.Forms.Timer _noticeTimer = new() { Interval = 4000 };
 
-    // The evening's pace, in a slim line under the scoreboard: round robins only.
+    // The evening's pace, in a slim status bar along the bottom of the window.
     private readonly Label _pace = new()
     {
-        Dock = DockStyle.Top,
+        Dock = DockStyle.Bottom,
         Height = 34,
         Padding = new Padding(14, 0, 14, 0),
         TextAlign = ContentAlignment.MiddleLeft,
@@ -185,15 +262,15 @@ public sealed class MainWindow : Form
         _scoring.ActionClicked += (_, _) => PressCentre();
 
         // Docking resolves from the last control added outwards, so this reads
-        // backwards: toolbar at the very top, then the scoreboard full width
-        // with the pace line under it, then the phone strip down the right of
-        // what is left, and the tabs filling the rest.
+        // backwards: the pace line full width along the very bottom like a
+        // status bar, the scoreboard full width at the very top, then the
+        // phone strip - code and commands - down the right of what is left,
+        // and the tabs filling the rest.
         Controls.Add(_tabs);
         Controls.Add(BuildPhoneStrip());
         Controls.Add(BuildAskBar());
-        Controls.Add(_pace);
         Controls.Add(_scoring);
-        Controls.Add(_commands);
+        Controls.Add(_pace);
 
         _save.Tick += (_, _) =>
         {
@@ -436,8 +513,9 @@ public sealed class MainWindow : Form
     {
         // Shows on the button that it took the press, whether it came from
         // the mouse, a key or the banner - and keeps it from being pressed
-        // again for the half second a double click is caught in.
-        _scoring.Updating(side, delta);
+        // again for the half second a double click is caught in. Not while
+        // the match is being set up: that press is only going to be refused.
+        if (!_session.Editing) _scoring.Updating(side, delta);
 
         if (_session.Adjust(side, delta, ScoreSource.Pc) is not { } refusal) return;
 
@@ -448,34 +526,31 @@ public sealed class MainWindow : Form
 
     // ------------------------------------------------------------ building
 
+    /// <summary>
+    /// The commands used while playing, one under another beneath the phone
+    /// code. Setting up has its own buttons on the Match settings tab.
+    /// </summary>
     private void BuildCommands()
     {
-        _commands.Dock = DockStyle.Top;
-        _commands.GripStyle = ToolStripGripStyle.Hidden;
-        _commands.BackColor = Paper;
-        _commands.Padding = new Padding(8, 6, 8, 6);
-        _commands.Font = new Font(FontFamily.GenericSansSerif, 10.5f);
-        _commands.Renderer = new ToolStripProfessionalRenderer { RoundedEdges = false };
-
         // Rendered at whatever this display actually needs, so the outlines stay
-        // sharp on a scaled screen instead of being a 24px bitmap stretched up.
-        var icon = (int)Math.Round(24 * DeviceDpi / 96.0);
-        _commands.ImageScalingSize = new Size(icon, icon);
+        // sharp on a scaled screen instead of a small bitmap stretched up.
+        var icon = (int)Math.Round(22 * DeviceDpi / 96.0);
 
         _undo = Command("Previous match", Icons.Undo, icon, _session.UndoLastCommit);
-
-        _commands.Items.Add(Command("Players", Icons.Group, icon, ShowPlayers));
-        _commands.Items.Add(Command("Swap break", Icons.SwapHoriz, icon, _session.SwapBreak));
-        _commands.Items.Add(Command("Reset game clock", Icons.Timer, icon, _session.ResetGameClock));
         _reset = Command("Reset", Icons.RestartAlt, icon, ResetScores);
-        _commands.Items.Add(_reset);
-        _commands.Items.Add(_undo);
+        _bannerButton = Command("Banner", Icons.Tv, icon, ToggleBanner);
 
-        // Off on its own at the far end: it opens a window rather than
-        // changing the score, so it does not belong with the rest.
-        var banner = Command("Banner", Icons.Tv, icon, ToggleBanner);
-        banner.Alignment = ToolStripItemAlignment.Right;
-        _commands.Items.Add(banner);
+        _actions.Controls.Add(Command("Swap break", Icons.SwapHoriz, icon, _session.SwapBreak));
+        _actions.Controls.Add(Command("Reset game clock", Icons.Timer, icon, _session.ResetGameClock));
+        _actions.Controls.Add(_reset);
+        _actions.Controls.Add(_undo);
+        _actions.Controls.Add(_bannerButton);
+
+        _edit.Image = Icons.Render(Icons.Edit, icon, Ink);
+        _edit.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#c9b27d");
+        _edit.Click += (_, _) => _session.SetEditing(!_session.Editing);
+
+        _playersButton.Click += (_, _) => ShowPlayers();
     }
 
     /// <summary>
@@ -492,7 +567,7 @@ public sealed class MainWindow : Form
         var strip = new Panel
         {
             Dock = DockStyle.Right,
-            Width = QrSize + 12,
+            Width = StripWidth + 12,
             BackColor = Paper,
             Padding = new Padding(6, 10, 6, 8)
         };
@@ -504,7 +579,7 @@ public sealed class MainWindow : Form
 
         _phoneLabel.Dock = DockStyle.Top;
         _phoneLabel.AutoSize = true;
-        _phoneLabel.MaximumSize = new Size(QrSize + 4, 0);
+        _phoneLabel.MaximumSize = new Size(StripWidth, 0);
         _phoneLabel.Padding = new Padding(0, 6, 0, 0);
 
         var heading = Heading("Scan to watch");
@@ -512,9 +587,10 @@ public sealed class MainWindow : Form
         heading.Margin = Padding.Empty;
 
         // Added bottom-up: heading, then code, then the address under it, then
-        // whichever phones are allowed to score.
+        // the commands, then whichever phones are allowed to score.
         strip.Controls.Add(_scorers);
         strip.Controls.Add(_scorersHeading);
+        strip.Controls.Add(_actions);
         strip.Controls.Add(_phoneLabel);
         strip.Controls.Add(_qrView);
         strip.Controls.Add(heading);
@@ -590,7 +666,7 @@ public sealed class MainWindow : Form
 
         foreach (var phone in allowed)
         {
-            var row = new Panel { Width = QrSize + 4, Height = 30, Margin = new Padding(0, 2, 0, 0) };
+            var row = new Panel { Width = StripWidth, Height = 30, Margin = new Padding(0, 2, 0, 0) };
 
             var name = new Label
             {
@@ -626,21 +702,28 @@ public sealed class MainWindow : Form
         _scorers.ResumeLayout();
     }
 
-    private static ToolStripButton Command(string text, string iconPath, int iconSize, Action onClick) =>
-        Command(text, Icons.Render(iconPath, iconSize, Ink), onClick);
-
-    private static ToolStripButton Command(string text, Image icon, Action onClick)
+    /// <summary>One of the commands under the phone code: icon, then label, full width.</summary>
+    private static Button Command(string text, string iconPath, int iconSize, Action onClick)
     {
-        var button = new ToolStripButton(text, icon)
+        var button = new Button
         {
-            DisplayStyle = ToolStripItemDisplayStyle.ImageAndText,
+            Text = text,
+            Image = Icons.Render(iconPath, iconSize, Ink),
             TextImageRelation = TextImageRelation.ImageBeforeText,
-            ImageAlign = ContentAlignment.MiddleCenter,
-            Padding = new Padding(6, 4, 6, 4),
-            Margin = new Padding(2, 0, 2, 0),
-            AutoSize = true
+            ImageAlign = ContentAlignment.MiddleLeft,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Width = StripWidth,
+            Height = 40,
+            Margin = new Padding(0, 0, 0, 4),
+            Padding = new Padding(6, 0, 0, 0),
+            TabStop = false,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.White,
+            ForeColor = Ink,
+            Font = new Font(FontFamily.GenericSansSerif, 10f)
         };
 
+        button.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#d5dde6");
         button.Click += (_, _) => onClick();
         return button;
     }
@@ -797,16 +880,21 @@ public sealed class MainWindow : Form
     /// <summary>Format, race, house rules, who plays where, and the phone code.</summary>
     private Control BuildSettingsTab()
     {
-        var split = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        var split = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, 6, 0, 0) };
         split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
         split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
 
+        // Each column is a softly tinted panel, so the white controls in it
+        // stand out from the page rather than floating on it.
         var left = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
-            AutoScroll = true
+            AutoScroll = true,
+            BackColor = SettingsPanel,
+            Padding = new Padding(14, 4, 8, 10),
+            Margin = new Padding(0, 0, 4, 0)
         };
 
         _modeBox.DisplayMember = nameof(ModeConfig.Label);
@@ -854,11 +942,20 @@ public sealed class MainWindow : Form
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
             AutoScroll = true,
-            Padding = new Padding(12, 0, 0, 0)
+            BackColor = SettingsPanel,
+            Padding = new Padding(14, 4, 8, 10),
+            Margin = new Padding(4, 0, 0, 0)
         };
 
         right.Controls.Add(Heading("Line-up"));
+        right.Controls.Add(_playersButton);
         right.Controls.Add(_lineup);
+
+        // The cards drawn at the start of the night: deals the players into
+        // a random order, while the match is being set up.
+        _shuffle.Click += (_, _) => _session.ShuffleLineup();
+        right.Controls.Add(_shuffle);
+        right.Controls.Add(_shuffleNote);
 
         // Lights the scoreboard up once a match runs past it, so the table
         // can decide whether to cut it short. The score is left to them.
@@ -867,7 +964,18 @@ public sealed class MainWindow : Form
 
         split.Controls.Add(left, 0, 0);
         split.Controls.Add(right, 1, 0);
-        return split;
+
+        // The whole form is switched off while the match is in play, with a
+        // line above it saying why and how to get it back.
+        _settings = split;
+        split.Dock = DockStyle.Fill;
+        _lockBar.Controls.Add(_lockNote);
+        _lockBar.Controls.Add(_edit);
+
+        var page = new Panel();
+        page.Controls.Add(split);
+        page.Controls.Add(_lockBar);
+        return page;
     }
 
     private static Label Heading(string text) => new()
@@ -1013,6 +1121,17 @@ public sealed class MainWindow : Form
         // A round robin's reset starts the whole evening again; a one-off
         // match only has the one score to clear, so say that.
         _reset.Text = roundRobin ? "Reset" : "Clear scores";
+
+        // Edit match while in play; Start - the same as the scoreboard's -
+        // while setting up.
+        var editing = session.Editing;
+        _edit.Text = editing ? "Start" : "Edit match";
+        _edit.BackColor = editing ? ColorTranslator.FromHtml("#d9a441") : Color.White;
+        _edit.ForeColor = Ink;
+        _scoring.Locked = editing;
+
+        // The roster cannot change mid-match, so an open players window goes.
+        if (!editing && _players is { IsDisposed: false }) _players.Close();
     }
 
     /// <summary>
@@ -1064,6 +1183,18 @@ public sealed class MainWindow : Form
 
     private void SyncSetup(Session session)
     {
+        var editing = session.Editing;
+        _settings.Enabled = editing;
+        _lockNote.Text = editing
+            ? "Setting up the match. Press Start when the players are ready - scoring is off until then."
+            : "Locked while the match is in play. Press Edit match to change anything here.";
+        _lockBar.BackColor = ColorTranslator.FromHtml(editing ? "#fbf0d9" : "#e6ebf1");
+
+        var problem = session.ShuffleProblem();
+        _shuffle.Enabled = editing && problem is null;
+        _shuffleNote.Text = editing ? problem ?? string.Empty : string.Empty;
+        _shuffleNote.Visible = _shuffleNote.Text.Length > 0;
+
         _modeBox.SelectedItem = session.Config;
         _breakBox.SelectedIndex = session.BreakRule == BreakRule.Winner ? 1 : 0;
         _nameBox.SelectedIndex = session.NameStyle == NameStyle.Full ? 1 : 0;
@@ -1165,7 +1296,8 @@ public sealed class MainWindow : Form
             Upper(view.HomeNames), Upper(view.AwayNames),
             view.HomeScore, view.AwayScore,
             view.HomeTarget, view.AwayTarget,
-            view.Breaking);
+            view.Breaking,
+            Waiting: session.Editing);
     }
 
     private void FillLeaders(Session session)
@@ -1272,13 +1404,23 @@ public sealed class MainWindow : Form
         {
             _banner.Close();
             _banner = null;
+            ShowBannerOpen(false);
             return;
         }
 
         _banner = new BannerForm { Owner = this, State = BuildBannerState(_session) };
         _banner.Scored += (_, shortcut) => Score(shortcut.Side, shortcut.Delta);
-        _banner.FormClosed += (_, _) => _banner = null;
+        _banner.FormClosed += (_, _) =>
+        {
+            _banner = null;
+            ShowBannerOpen(false);
+        };
+        ShowBannerOpen(true);
         _banner.Location = new Point(Left, Math.Max(0, Top - _banner.Height - 8));
         _banner.Show();
     }
+
+    /// <summary>The Banner button stays lit while the banner is open.</summary>
+    private void ShowBannerOpen(bool open) =>
+        _bannerButton.BackColor = open ? ColorTranslator.FromHtml("#d6e6f5") : Color.White;
 }

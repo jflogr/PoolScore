@@ -83,7 +83,8 @@ public sealed record Snapshot(
     HistoryLine[] History,
     ClockLine Clocks,
     GamesLine? GameTimes,
-    string? Centre)
+    string? Centre,
+    bool Editing = false)
 {
     public static readonly Snapshot Waiting = new(
         0, "-", "Waiting for the scorer", "-", false,
@@ -122,9 +123,10 @@ public sealed record Snapshot(
 
         return new Snapshot(
             rev, session.Config.Key, BuildHeading(session),
-            game, game != "-",
+            game, game != "-" && !session.Editing,
             score, leaders, BuildUpcoming(session), BuildSetup(session), BuildPace(session),
-            BuildHistory(session), BuildClocks(session), BuildGameTimes(session), session.CentreAction());
+            BuildHistory(session), BuildClocks(session), BuildGameTimes(session), session.CentreAction(),
+            session.Editing);
     }
 
     /// <summary>The match clock while the match is on, and the game clock while a game is.</summary>
@@ -217,7 +219,9 @@ public sealed record Snapshot(
 
     private static SetupLine? BuildSetup(Session session)
     {
-        if (session.IsRoundRobin) return null;
+        // Only while the match is being set up: in play, the race and the
+        // players are locked, on phones as on the PC.
+        if (session.IsRoundRobin || !session.Editing) return null;
 
         return new SetupLine(
             session.Match.TargetHome, session.Match.TargetAway,

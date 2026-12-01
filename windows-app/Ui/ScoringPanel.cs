@@ -54,6 +54,10 @@ public sealed class ScoringPanel : Control
     private static readonly Color ButtonFace = ColorTranslator.FromHtml("#3d4c5c");
     private static readonly Color ButtonHover = ColorTranslator.FromHtml("#4d5f73");
     private static readonly Color Hint = ColorTranslator.FromHtml("#8ea0b4");
+
+    // Plus and minus while the match is being set up: there, but plainly off.
+    private static readonly Color LockedFace = ColorTranslator.FromHtml("#334250");
+    private static readonly Color LockedInk = ColorTranslator.FromHtml("#5b6b7d");
     private static readonly Color ActionHover = ColorTranslator.FromHtml("#e8bd67");
     private static readonly Color NoticeFace = ColorTranslator.FromHtml("#fbf0d9");
 
@@ -69,6 +73,7 @@ public sealed class ScoringPanel : Control
     private string _gameClock = string.Empty;
     private string _notice = string.Empty;
     private bool _runningLong;
+    private bool _locked;
     private Rectangle _homeMinus, _homePlus, _awayMinus, _awayPlus, _action;
     private Rectangle? _hot;
 
@@ -156,6 +161,24 @@ public sealed class ScoringPanel : Control
         {
             if (_runningLong == value) return;
             _runningLong = value;
+            Invalidate();
+        }
+    }
+
+    /// <summary>
+    /// The match is being set up, so nothing can be scored yet: the plus and
+    /// minus are drawn faded. A press still comes through, so whoever tried
+    /// can be told to press Start.
+    /// </summary>
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool Locked
+    {
+        get => _locked;
+        set
+        {
+            if (_locked == value) return;
+            _locked = value;
             Invalidate();
         }
     }
@@ -550,7 +573,7 @@ public sealed class ScoringPanel : Control
         var hot = _hot == area;
         var updating = _updating is { } press && ButtonFor(press.Side, press.Delta) == area;
         using var path = RoundedRect(area, Math.Min(area.Height, area.Width) * 0.18f);
-        using var face = new SolidBrush(updating ? Hint : hot ? ButtonHover : ButtonFace);
+        using var face = new SolidBrush(updating ? Hint : _locked ? LockedFace : hot ? ButtonHover : ButtonFace);
         g.FillPath(face, path);
 
         // Dots in place of the sign while it updates.
@@ -558,7 +581,7 @@ public sealed class ScoringPanel : Control
 
         using var glyphFont = new Font(FontFamily.GenericSansSerif, area.Height * 0.46f, FontStyle.Bold, GraphicsUnit.Pixel);
         var glyphSize = g.MeasureString(glyph, glyphFont);
-        using var ink = new SolidBrush(updating ? Ink : Paper);
+        using var ink = new SolidBrush(updating ? Ink : _locked ? LockedInk : Paper);
         g.DrawString(glyph, glyphFont, ink,
             area.Left + (area.Width - glyphSize.Width) / 2f,
             area.Top + area.Height * 0.10f);

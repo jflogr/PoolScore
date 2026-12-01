@@ -15,7 +15,8 @@ public sealed record BannerState(
     int AwayScore,
     int HomeTarget,
     int AwayTarget,
-    Side? Breaking)
+    Side? Breaking,
+    bool Waiting = false)
 {
     public static readonly BannerState Blank = new([], [], 0, 0, 3, 3, null);
 
@@ -212,6 +213,14 @@ public sealed class BannerForm : Form
         var dot = (int)(height * 0.11);
         var dotSpace = dot + gap / 2f;
 
+        // Being set up: no names that might not be the ones playing, no score -
+        // just the block, saying so.
+        if (_state.Waiting)
+        {
+            DrawWaiting(g, width, blockTop, blockHeight, pad);
+            return;
+        }
+
         using var numberFont = new Font(FontFamily.GenericSansSerif, blockHeight * 0.56f, FontStyle.Bold, GraphicsUnit.Pixel);
         using var raceFont = new Font(FontFamily.GenericSansSerif, blockHeight * 0.26f, FontStyle.Bold, GraphicsUnit.Pixel);
 
@@ -292,6 +301,27 @@ public sealed class BannerForm : Form
 
         DrawName(g, _state.AwayNames, nameSize, nameBox, blockLeft + blockWidth + gap, centre,
                  rightAligned: false, breaking: _state.Breaking == Side.Away, dot, dotSpace);
+    }
+
+    private const string WaitingText = "WAITING FOR MATCH";
+
+    private static void DrawWaiting(Graphics g, int width, float blockTop, float blockHeight, float pad)
+    {
+        using var font = new Font(FontFamily.GenericSansSerif, blockHeight * 0.34f, FontStyle.Bold, GraphicsUnit.Pixel);
+        var text = g.MeasureString(WaitingText, font);
+        var blockWidth = text.Width + pad * 4;
+        var blockLeft = (width - blockWidth) / 2f;
+
+        using (var path = RoundedRect(new RectangleF(blockLeft, blockTop, blockWidth, blockHeight), blockHeight * 0.16f))
+        using (var brush = new SolidBrush(Block))
+        {
+            g.FillPath(brush, path);
+        }
+
+        using var paper = new SolidBrush(Paper);
+        g.DrawString(WaitingText, font, paper,
+            (width - text.Width) / 2f,
+            blockTop + (blockHeight - text.Height) / 2f);
     }
 
     /// <summary>
