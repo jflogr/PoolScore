@@ -61,19 +61,13 @@ public sealed class ScoringPanel : Control
     private static readonly Color ActionHover = ColorTranslator.FromHtml("#e8bd67");
     private static readonly Color NoticeFace = ColorTranslator.FromHtml("#fbf0d9");
 
-    /// <summary>
-    /// Running long. Orange rather than the gold that means a rack or a race
-    /// is won, so the two never read as each other from across the room.
-    /// </summary>
-    private static readonly Color Overtime = ColorTranslator.FromHtml("#e8743b");
-
     private ScoringState _state = ScoringState.Blank;
     private string _actionText = "Next match";
     private string _clock = string.Empty;
     private string _gameClock = string.Empty;
     private string _notice = string.Empty;
-    private bool _runningLong;
     private bool _locked;
+    private bool _compact;
     private Rectangle _homeMinus, _homePlus, _awayMinus, _awayPlus, _action;
     private Rectangle? _hot;
 
@@ -149,23 +143,6 @@ public sealed class ScoringPanel : Control
     }
 
     /// <summary>
-    /// The match has gone past the long-match warning: the scoreboard gets an
-    /// orange frame and an orange clock.
-    /// </summary>
-    [Browsable(false)]
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public bool RunningLong
-    {
-        get => _runningLong;
-        set
-        {
-            if (_runningLong == value) return;
-            _runningLong = value;
-            Invalidate();
-        }
-    }
-
-    /// <summary>
     /// The match is being set up, so nothing can be scored yet: the plus and
     /// minus are drawn faded. A press still comes through, so whoever tried
     /// can be told to press Start.
@@ -183,8 +160,28 @@ public sealed class ScoringPanel : Control
         }
     }
 
-    /// <summary>Only while the match is still being played - once it is won, it is over.</summary>
-    private bool ShowLong => _runningLong && !_state.Decided;
+    /// <summary>
+    /// Small mode: names at a fixed 18pt on one line, the score about half
+    /// its usual size and smaller buttons, laid out for a window only a
+    /// couple of hundred pixels high.
+    /// </summary>
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool Compact
+    {
+        get => _compact;
+        set
+        {
+            if (_compact == value) return;
+            _compact = value;
+            Invalidate();
+        }
+    }
+
+    /// <summary>The 18pt the names are set at in small mode, in pixels on this display.</summary>
+    private float CompactNamePixels => 18f * DeviceDpi / 72f;
+
+    private int Dpi(int pixels) => (int)Math.Round(pixels * DeviceDpi / 96f);
 
     /// <summary>A short word across the middle - a rack turned away, say. Empty for none.</summary>
     [Browsable(false)]
@@ -216,29 +213,52 @@ public sealed class ScoringPanel : Control
 
         var w = ClientSize.Width;
         var h = ClientSize.Height;
-        if (w < 200 || h < 150) return;
-
-        var pad = (int)(h * 0.05);
+        if (w < 200 || h < (_compact ? 90 : 150)) return;
 
         // The bars are narrow now, so the two sides get almost the whole width
         // for their names and scores.
         var barArea = (int)(w * 0.11);
         var columnWidth = (w - barArea) / 2;
 
-        // The buttons only have to be easy to tap on a laptop touchscreen, not
-        // readable from across the room.
-        var buttonHeight = Math.Clamp((int)(h * 0.20), 54, 84);
-        var buttonTop = h - pad - buttonHeight;
+        int pad, buttonHeight, buttonTop, nameHeight, numberTop, numberHeight, raceHeight, clockHeight, gameHeight;
 
-        var nameHeight = (int)(h * 0.26);
-        var numberTop = pad + nameHeight;
-        var numberHeight = buttonTop - numberTop - pad / 2;
+        if (_compact)
+        {
+            // Fixed sizes rather than shares of the height: one line of 18pt
+            // names, buttons still comfortable to click, and the score takes
+            // what is left - about half what it gets at full size.
+            pad = Dpi(8);
+            buttonHeight = Dpi(42);
+            buttonTop = h - pad - buttonHeight;
+            nameHeight = (int)(CompactNamePixels * 1.5f);
+            numberTop = pad + nameHeight;
+            raceHeight = Dpi(14);
+            numberHeight = buttonTop - numberTop - pad / 2 - raceHeight;
+            clockHeight = Dpi(20);
+            gameHeight = Dpi(12);
+        }
+        else
+        {
+            pad = (int)(h * 0.05);
 
-        // A line of its own under each score for the race. Taken out of the
-        // number's share rather than the buttons', which have to stay big
-        // enough to tap on a laptop touchscreen.
-        var raceHeight = Math.Clamp((int)(numberHeight * 0.14f), 13, 30);
-        numberHeight -= raceHeight;
+            // The buttons only have to be easy to tap on a laptop touchscreen, not
+            // readable from across the room.
+            buttonHeight = Math.Clamp((int)(h * 0.20), 54, 84);
+            buttonTop = h - pad - buttonHeight;
+
+            nameHeight = (int)(h * 0.26);
+            numberTop = pad + nameHeight;
+            numberHeight = buttonTop - numberTop - pad / 2;
+
+            // A line of its own under each score for the race. Taken out of the
+            // number's share rather than the buttons', which have to stay big
+            // enough to tap on a laptop touchscreen.
+            raceHeight = Math.Clamp((int)(numberHeight * 0.14f), 13, 30);
+            numberHeight -= raceHeight;
+
+            clockHeight = Math.Clamp((int)(h * 0.07), 14, 34);
+            gameHeight = Math.Clamp((int)(h * 0.04), 10, 20);
+        }
 
         DrawSide(g, isHome: true,
             column: new Rectangle(pad, pad, columnWidth - pad * 2, nameHeight),
@@ -255,10 +275,7 @@ public sealed class ScoringPanel : Control
         // The match clock heads the middle column, the game clock smaller
         // under it. Their rows are kept whether or not the clocks are running,
         // so the bars do not jump when one starts.
-        var clockHeight = Math.Clamp((int)(h * 0.07), 14, 34);
         DrawClock(g, new Rectangle(columnWidth, pad, barArea, clockHeight));
-
-        var gameHeight = Math.Clamp((int)(h * 0.04), 10, 20);
         DrawGameClock(g, new Rectangle(columnWidth, pad + clockHeight, barArea, gameHeight));
 
         // Two narrow bars down the middle, running the rest of the height.
@@ -276,24 +293,9 @@ public sealed class ScoringPanel : Control
         // Drawn last so it sits over the bars it has to overlap.
         DrawAction(g, w, h);
         DrawNotice(g, w, h);
-        DrawOvertimeFrame(g, w, h, pad);
     }
 
-    /// <summary>An orange frame round the whole scoreboard, inside its margin.</summary>
-    private void DrawOvertimeFrame(Graphics g, int w, int h, int pad)
-    {
-        if (!ShowLong) return;
-
-        var thickness = Math.Clamp(h * 0.014f, 4f, 10f);
-        var inset = Math.Max(thickness / 2f + 2f, pad * 0.35f);
-        var frame = new RectangleF(inset, inset, w - inset * 2, h - inset * 2);
-
-        using var path = RoundedRect(frame, Math.Min(w, h) * 0.03f);
-        using var pen = new Pen(Overtime, thickness);
-        g.DrawPath(pen, path);
-    }
-
-    /// <summary>The match clock, as big as the middle column allows: the race's grey, orange once running long.</summary>
+    /// <summary>The match clock, as big as the middle column allows, in the race's grey.</summary>
     private void DrawClock(Graphics g, Rectangle area)
     {
         if (_clock.Length == 0 || area.Width < 20) return;
@@ -304,7 +306,7 @@ public sealed class ScoringPanel : Control
 
         using var font = new Font(FontFamily.GenericSansSerif, size, FontStyle.Bold, GraphicsUnit.Pixel);
         var text = g.MeasureString(_clock, font);
-        using var brush = new SolidBrush(ShowLong ? Overtime : Hint);
+        using var brush = new SolidBrush(Hint);
         g.DrawString(_clock, font, brush,
             area.Left + (area.Width - text.Width) / 2f,
             area.Top + (area.Height - text.Height) / 2f);
@@ -369,7 +371,7 @@ public sealed class ScoringPanel : Control
         var won = isHome ? _state.HomeWon : _state.AwayWon;
         var onHill = isHome ? _state.HomeOnHill : _state.AwayOnHill;
 
-        DrawNames(g, column, names, breaking, isHome);
+        DrawNames(g, column, names, breaking, isHome, _compact ? CompactNamePixels : null);
         DrawBigNumber(g, number, score, Shade(won, onHill));
         DrawRace(g, race, target);
 
@@ -394,7 +396,11 @@ public sealed class ScoringPanel : Control
         DrawButton(g, plus, "+", key);
     }
 
-    private static void DrawNames(Graphics g, Rectangle area, string[] names, bool breaking, bool isHome)
+    /// <summary>
+    /// The side's names. Stacked and as big as the area allows at full size;
+    /// in small mode at a fixed size, sharing a line where they fit.
+    /// </summary>
+    private static void DrawNames(Graphics g, Rectangle area, string[] names, bool breaking, bool isHome, float? fixedSize)
     {
         if (names.Length == 0) return;
 
@@ -409,8 +415,8 @@ public sealed class ScoringPanel : Control
             area.Width - reserved,
             area.Height);
 
-        using var block = NameLayout.Fit(g, names, separator: null,
-            maxSize: area.Height * 0.46f, minSize: 11f,
+        using var block = NameLayout.Fit(g, names, separator: fixedSize is null ? null : " & ",
+            maxSize: fixedSize ?? area.Height * 0.46f, minSize: 11f,
             box: text.Size, style: FontStyle.Bold);
 
         NameLayout.Draw(g, block, text, isHome ? NameAlign.Left : NameAlign.Right, Paper, NameVAlign.Top);
@@ -488,7 +494,7 @@ public sealed class ScoringPanel : Control
         }
 
         var width = Math.Min((int)(w * 0.30f), 300);
-        var height = Math.Clamp((int)(h * 0.16f), 46, 74);
+        var height = _compact ? Dpi(34) : Math.Clamp((int)(h * 0.16f), 46, 74);
         _action = new Rectangle((w - width) / 2, (h - height) / 2, width, height);
 
         // A gap punched out of the background first: by the time this shows,

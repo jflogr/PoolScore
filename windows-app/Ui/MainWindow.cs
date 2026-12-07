@@ -137,10 +137,6 @@ public sealed class MainWindow : Form
     private readonly ComboBox _modeBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Font = new Font(FontFamily.GenericSansSerif, 11f) };
     private readonly ComboBox _breakBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Font = new Font(FontFamily.GenericSansSerif, 11f) };
     private readonly ComboBox _nameBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Font = new Font(FontFamily.GenericSansSerif, 11f) };
-    private readonly ComboBox _longBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Font = new Font(FontFamily.GenericSansSerif, 11f) };
-
-    /// <summary>What the long-match picker offers, in minutes; 0 is off.</summary>
-    private static readonly int[] LongMatchChoices = [0, 20, 25, 30, 35, 40, 45];
 
     private readonly Stepper _raceHome = new();
     private readonly Stepper _raceAway = new();
@@ -267,10 +263,12 @@ public sealed class MainWindow : Form
         // phone strip - code and commands - down the right of what is left,
         // and the tabs filling the rest.
         Controls.Add(_tabs);
-        Controls.Add(BuildPhoneStrip());
+        _phoneStrip = BuildPhoneStrip();
+        Controls.Add(_phoneStrip);
         Controls.Add(BuildAskBar());
         Controls.Add(_scoring);
         Controls.Add(_pace);
+        Controls.Add(BuildSmallBar());
 
         _save.Tick += (_, _) =>
         {
@@ -456,11 +454,113 @@ public sealed class MainWindow : Form
         }
     }
 
-    /// <summary>The scoring area takes the top half, whatever the window size.</summary>
+    /// <summary>The scoring area takes the top half, whatever the window size - or all of it in small mode.</summary>
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
-        _scoring.Height = ClientSize.Height / 2;
+        if (!_small) _scoring.Height = ClientSize.Height / 2;
+    }
+
+    // ---------------------------------------------------------- small mode
+
+    private bool _small;
+    private Control _phoneStrip = null!;
+    private Panel _smallBar = null!;
+    private Rectangle _fullBounds;
+    private Size? _smallSize;
+    private int _scoringIndex;
+
+    /// <summary>Client size the first time small mode is used, at 96 DPI: a scoreboard you can keep beside a game.</summary>
+    private static readonly Size SmallStart = new(480, 206);
+
+    /// <summary>
+    /// The way back out of small mode: a slim strip under the scoreboard, in
+    /// its colours, with the one button on it.
+    /// </summary>
+    private Panel BuildSmallBar()
+    {
+        _smallBar = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = (int)Math.Round(34 * DeviceDpi / 96.0),
+            BackColor = ColorTranslator.FromHtml("#2b3846"),
+            Padding = new Padding(8, 2, 8, 6),
+            Visible = false
+        };
+
+        var icon = (int)Math.Round(20 * DeviceDpi / 96.0);
+        var full = new Button
+        {
+            Text = "Full size",
+            Image = Icons.Render(Icons.FullSize, icon, Color.White),
+            TextImageRelation = TextImageRelation.ImageBeforeText,
+            Dock = DockStyle.Right,
+            Width = (int)Math.Round(116 * DeviceDpi / 96.0),
+            TabStop = false,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = ColorTranslator.FromHtml("#3d4c5c"),
+            ForeColor = Color.White,
+            Font = new Font(FontFamily.GenericSansSerif, 9.5f, FontStyle.Bold)
+        };
+        full.FlatAppearance.BorderSize = 0;
+        full.Click += (_, _) => SetSmall(false);
+
+        _smallBar.Controls.Add(full);
+        return _smallBar;
+    }
+
+    /// <summary>
+    /// Small mode: just the scoreboard - names, score, the plus and minus,
+    /// the clocks and the centre button - in a window a fraction of the size,
+    /// for a night of singles when the rest is only in the way. Everything
+    /// else is hidden, not changed, and Full size puts the window back where
+    /// and how it was.
+    /// </summary>
+    private void SetSmall(bool small)
+    {
+        if (small == _small) return;
+
+        SuspendLayout();
+
+        if (small)
+        {
+            _fullBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            WindowState = FormWindowState.Normal;
+
+            // Fill has to dock after the strip along the bottom, so it goes to
+            // the front of the docking order for as long as it fills.
+            _scoringIndex = Controls.GetChildIndex(_scoring);
+            _scoring.Dock = DockStyle.Fill;
+            _scoring.BringToFront();
+        }
+        else
+        {
+            _smallSize = ClientSize;
+            _scoring.Dock = DockStyle.Top;
+            Controls.SetChildIndex(_scoring, _scoringIndex);
+        }
+
+        _small = small;
+        _scoring.Compact = small;
+        _tabs.Visible = !small;
+        _phoneStrip.Visible = !small;
+        _smallBar.Visible = small;
+
+        if (small)
+        {
+            var scale = DeviceDpi / 96.0;
+            MinimumSize = new Size((int)(360 * scale), (int)(190 * scale));
+            ClientSize = _smallSize ?? new Size((int)(SmallStart.Width * scale), (int)(SmallStart.Height * scale));
+        }
+        else
+        {
+            MinimumSize = new Size(620, 700);
+            Bounds = _fullBounds;
+            _scoring.Height = ClientSize.Height / 2;
+        }
+
+        ResumeLayout();
+        SyncPace(_session);
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
@@ -545,6 +645,7 @@ public sealed class MainWindow : Form
         _actions.Controls.Add(_reset);
         _actions.Controls.Add(_undo);
         _actions.Controls.Add(_bannerButton);
+        _actions.Controls.Add(Command("Small mode", Icons.SmallMode, icon, () => SetSmall(true)));
 
         _edit.Image = Icons.Render(Icons.Edit, icon, Ink);
         _edit.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#c9b27d");
@@ -916,12 +1017,6 @@ public sealed class MainWindow : Form
             if (!_loading) _session.SetNameStyle(_nameBox.SelectedIndex == 1 ? NameStyle.Full : NameStyle.First);
         };
 
-        _longBox.Items.AddRange([.. LongMatchChoices.Select(minutes => (object)(minutes == 0 ? "Off" : $"After {minutes} min"))]);
-        _longBox.SelectedIndexChanged += (_, _) =>
-        {
-            if (!_loading && _longBox.SelectedIndex >= 0) _session.SetLongMatchMinutes(LongMatchChoices[_longBox.SelectedIndex]);
-        };
-
         _raceHome.ValueChanged += (_, _) => { if (!_loading) _session.SetTarget(Side.Home, _raceHome.Value); };
         _raceAway.ValueChanged += (_, _) => { if (!_loading) _session.SetTarget(Side.Away, _raceAway.Value); };
 
@@ -956,11 +1051,6 @@ public sealed class MainWindow : Form
         _shuffle.Click += (_, _) => _session.ShuffleLineup();
         right.Controls.Add(_shuffle);
         right.Controls.Add(_shuffleNote);
-
-        // Lights the scoreboard up once a match runs past it, so the table
-        // can decide whether to cut it short. The score is left to them.
-        right.Controls.Add(Heading("Long match"));
-        right.Controls.Add(_longBox);
 
         split.Controls.Add(left, 0, 0);
         split.Controls.Add(right, 1, 0);
@@ -1061,7 +1151,6 @@ public sealed class MainWindow : Form
 
         _scoring.Clock = clock;
         _scoring.GameClock = pace.Game is { } game ? Timing.Clock(game) : string.Empty;
-        _scoring.RunningLong = session.IsRunningLong(pace);
         if (_playingRow is not null && _playingRow.SubItems[TimeColumn].Text != clock)
         {
             _playingRow.SubItems[TimeColumn].Text = clock;
@@ -1072,7 +1161,7 @@ public sealed class MainWindow : Form
             // No schedule, so nothing to project - but a night of several
             // races still has an average worth knowing.
             var played = session.Match.History.Count;
-            _pace.Visible = played > 0;
+            _pace.Visible = !_small && played > 0;
             if (played == 0) return;
 
             var line = played == 1 ? "1 match played" : $"{played} matches played";
@@ -1082,7 +1171,7 @@ public sealed class MainWindow : Form
             return;
         }
 
-        _pace.Visible = true;
+        _pace.Visible = !_small;
 
         var total = session.Config.Schedule.Length;
         var average = pace.Average is { } usual ? Timing.Clock(usual) : "—";
@@ -1198,11 +1287,6 @@ public sealed class MainWindow : Form
         _modeBox.SelectedItem = session.Config;
         _breakBox.SelectedIndex = session.BreakRule == BreakRule.Winner ? 1 : 0;
         _nameBox.SelectedIndex = session.NameStyle == NameStyle.Full ? 1 : 0;
-
-        // A value from a hand-edited file that is not on the list shows as
-        // the nearest choice above it, or the last one.
-        var longIndex = Array.FindIndex(LongMatchChoices, minutes => minutes >= session.LongMatchMinutes);
-        _longBox.SelectedIndex = longIndex >= 0 ? longIndex : LongMatchChoices.Length - 1;
 
         // A round-robin races to one number; a match gives each side its own,
         // which is the whole mechanism behind a handicap.

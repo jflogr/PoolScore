@@ -126,12 +126,6 @@ MATCH TIMES (Windows app)
   match played feeds those averages, so the forecast firms up as the night
   goes on. It needs one timed game. Round robins only - singles and doubles
   show the average alone (see PLAYER STATS).
-- Long match (Match settings, on the right) lights the scoreboard up once a
-  match runs past it: an orange frame round the scoreboard and an orange
-  clock. It goes off as soon as a side wins. Off, or 20 to 45 minutes; 25 to
-  start with. It only warns - the score is never touched, so if the table
-  agrees to cut a long one short (say, play 1-1 as the decider), set the
-  score by hand. The banner never shows it.
 
 GAME TIMES
 - Every game (rack) is timed, roughly: from one score change to the next,
@@ -208,9 +202,16 @@ TWO WAYS TO RUN IT
    round robin only - Matches. Down the right is the phone code, and under it
    the buttons used while playing: Swap break, Reset game clock, Reset - called
    Clear scores in singles and doubles, where there is only the one score to
-   clear - Previous match (round robin, once one is played) and Banner. Players,
-   on the Match settings tab, opens the roster in its own window. The average
-   match, matches left and projected finish run along the very bottom.
+   clear - Previous match (round robin, once one is played), Banner and Small
+   mode. Players, on the Match settings tab, opens the roster in its own
+   window. The average match, matches left and projected finish run along the
+   very bottom.
+
+   SMALL MODE shrinks the window to just the scoreboard - names, score, the
+   plus and minus, the clocks and the centre button - for when the rest is in
+   the way, say a night of singles. The arrow keys work as usual. "Full size"
+   along its bottom edge puts the window back where and how it was; the small
+   window remembers its own size if you resize it.
 
    "Banner" opens a separate fixed-size window with just the score line in it -
    that is the one to point OBS at (see STREAMING below).

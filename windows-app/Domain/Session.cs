@@ -156,14 +156,6 @@ public sealed class Session
     public NameStyle NameStyle { get; private set; } = NameStyle.First;
 
     /// <summary>
-    /// Minutes after which the match on the table counts as running long and
-    /// the scoreboard says so. 0 turns the warning off.
-    /// </summary>
-    public int LongMatchMinutes { get; private set; } = DefaultLongMatchMinutes;
-
-    public const int DefaultLongMatchMinutes = 25;
-
-    /// <summary>
     /// The match is being set up. Settings and players can change, nothing can
     /// be scored, and the banner waits. Start ends it; Edit match brings it
     /// back. Out of it, everything that would change the match is locked, so
@@ -204,7 +196,6 @@ public sealed class Session
             Mode = ModeKey,
             BreakRule = BreakRule == BreakRule.Winner ? "winner" : "alternate",
             NameStyle = NameStyle == NameStyle.Full ? "full" : "first",
-            LongMatchMinutes = LongMatchMinutes,
             Editing = Editing
         };
 
@@ -307,9 +298,6 @@ public sealed class Session
         if (Modes.All.ContainsKey(file.Mode)) session.ModeKey = file.Mode;
         session.BreakRule = file.BreakRule == "winner" ? BreakRule.Winner : BreakRule.Alternate;
         session.NameStyle = file.NameStyle == "full" ? NameStyle.Full : NameStyle.First;
-
-        // Missing from files saved before the warning existed: they get the default.
-        session.LongMatchMinutes = Math.Clamp(file.LongMatchMinutes ?? DefaultLongMatchMinutes, 0, 180);
 
         // Files from before the lock carry on scoring as they were.
         session.Editing = file.Editing ?? false;
@@ -998,18 +986,6 @@ public sealed class Session
         RefreshNames();
         Notify();
     }
-
-    public void SetLongMatchMinutes(int minutes)
-    {
-        var next = Math.Clamp(minutes, 0, 180);
-        if (!Editing || next == LongMatchMinutes) return;
-        LongMatchMinutes = next;
-        Notify();
-    }
-
-    /// <summary>The match on the table has gone past the long-match warning.</summary>
-    public bool IsRunningLong(Timing pace) =>
-        LongMatchMinutes > 0 && pace.Current is { } length && length >= TimeSpan.FromMinutes(LongMatchMinutes);
 
     /// <summary>
     /// Sets the race. In a round-robin one number covers both sides and any
