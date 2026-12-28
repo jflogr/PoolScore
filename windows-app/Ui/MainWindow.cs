@@ -5,10 +5,9 @@ using QRCoder;
 namespace PoolScoreTracker.Ui;
 
 /// <summary>
-/// The operator's window. The top half is the scoring area, sized to be read
-/// from across the room; everything below it is reference material that only
-/// has to be readable at arm's length, and controls that only have to be big
-/// enough to tap on a laptop touchscreen.
+/// The operator's window: setting the match up, the lists behind it, the phone
+/// code, and a tile for each of the windows the match is played in. Scoring is
+/// done in those, so this one can be minimised once the match is under way.
 /// </summary>
 public sealed class MainWindow : Form
 {
@@ -25,7 +24,7 @@ public sealed class MainWindow : Form
     private static readonly Color SettingsPanel = ColorTranslator.FromHtml("#d4ddd5");
 
     /// <summary>The right-hand strip's width inside its padding: wide enough for the commands' labels.</summary>
-    private const int StripWidth = 168;
+    private const int StripWidth = 184;
 
     private static readonly Color Ink = ColorTranslator.FromHtml("#2b3846");
     private static readonly Color Paper = ColorTranslator.FromHtml("#f5f7fa");
@@ -37,7 +36,7 @@ public sealed class MainWindow : Form
     }
 
     private readonly Session _session;
-    private readonly ScoringPanel _scoring = new();
+
     // The commands used during play, stacked under the phone code.
     private readonly FlowLayoutPanel _actions = new()
     {
@@ -69,16 +68,12 @@ public sealed class MainWindow : Form
 
     private Button _undo = null!;
     private Button _reset = null!;
-    private Button _bannerButton = null!;
 
     /// <summary>Over the settings: Edit match while in play, Start while setting up.</summary>
-    private readonly Button _edit = new()
+    private readonly RoundButton _edit = new()
     {
         Dock = DockStyle.Right,
         Width = 170,
-        TabStop = false,
-        FlatStyle = FlatStyle.Flat,
-        TextImageRelation = TextImageRelation.ImageBeforeText,
         Font = new Font(FontFamily.GenericSansSerif, 11f, FontStyle.Bold)
     };
 
@@ -108,8 +103,8 @@ public sealed class MainWindow : Form
     private readonly Panel _lockBar = new()
     {
         Dock = DockStyle.Top,
-        Height = TouchHeight,
-        Padding = new Padding(0, 0, 0, 0),
+        Height = TouchHeight + 4,
+        Padding = new Padding(0, 3, 3, 3),
         BackColor = ColorTranslator.FromHtml("#e6ebf1")
     };
 
@@ -167,7 +162,7 @@ public sealed class MainWindow : Form
     // second, so this redraws the times without saving or publishing.
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
 
-    // How long a turned-away rack's notice stays over the scoreboard.
+    // How long a turned-away rack's notice stays on the scoring pad.
     private readonly System.Windows.Forms.Timer _noticeTimer = new() { Interval = 4000 };
 
     // The evening's pace, in a slim status bar along the bottom of the window.
@@ -183,8 +178,8 @@ public sealed class MainWindow : Form
         Font = new Font(FontFamily.GenericSansSerif, 11f)
     };
 
-    // A phone asking to score shows up in a bar between the scoreboard and
-    // the tabs - in view, but never over the score and never taking focus.
+    // A phone asking to score shows up in a bar over the tabs - in view, but
+    // never taking focus.
     private readonly Panel _askBar = new()
     {
         Dock = DockStyle.Top,
@@ -236,39 +231,33 @@ public sealed class MainWindow : Form
     private string _lineupSignature = string.Empty;
     private bool _loading;
 
-    private BannerForm? _banner;
+    // The views open in windows of their own, by key.
+    private readonly Dictionary<string, PopOut> _open = [];
+    private readonly Dictionary<string, WindowTile> _tiles = [];
 
     public MainWindow(Session session)
     {
         _session = session;
 
         Text = "Pool Score";
-        ClientSize = new Size(960, 1000);
-        MinimumSize = new Size(620, 700);
+        ClientSize = new Size(1000, 690);
+        MinimumSize = new Size(700, 620);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Paper;
 
         BuildCommands();
         BuildTabs();
 
-        _scoring.Dock = DockStyle.Top;
-        _scoring.Height = ClientSize.Height / 2;
-        _scoring.HomeDelta += (_, delta) => Score(Side.Home, delta);
-        _scoring.AwayDelta += (_, delta) => Score(Side.Away, delta);
-        _scoring.ActionClicked += (_, _) => PressCentre();
-
         // Docking resolves from the last control added outwards, so this reads
-        // backwards: the pace line full width along the very bottom like a
-        // status bar, the scoreboard full width at the very top, then the
+        // backwards: the pace line along the very bottom like a status bar,
+        // the window tiles over it, a phone's ask across the top, then the
         // phone strip - code and commands - down the right of what is left,
         // and the tabs filling the rest.
         Controls.Add(_tabs);
-        _phoneStrip = BuildPhoneStrip();
-        Controls.Add(_phoneStrip);
+        Controls.Add(BuildPhoneStrip());
         Controls.Add(BuildAskBar());
-        Controls.Add(_scoring);
+        Controls.Add(BuildTiles());
         Controls.Add(_pace);
-        Controls.Add(BuildSmallBar());
 
         _save.Tick += (_, _) =>
         {
@@ -282,7 +271,7 @@ public sealed class MainWindow : Form
         _noticeTimer.Tick += (_, _) =>
         {
             _noticeTimer.Stop();
-            _scoring.Notice = string.Empty;
+            if (Pad is { } pad) pad.Scoring.Notice = string.Empty;
         };
 
         _session.Changed += (_, _) =>
@@ -374,6 +363,13 @@ public sealed class MainWindow : Form
     {
         base.OnShown(e);
 
+        foreach (var (key, _, _) in Windows)
+        {
+            if (PopOut.WasOpen(key)) Toggle(key);
+        }
+
+        Activate();
+
         try
         {
             // Phone sharing is a bonus; if the port is taken the app carries on.
@@ -454,115 +450,6 @@ public sealed class MainWindow : Form
         }
     }
 
-    /// <summary>The scoring area takes the top half, whatever the window size - or all of it in small mode.</summary>
-    protected override void OnResize(EventArgs e)
-    {
-        base.OnResize(e);
-        if (!_small) _scoring.Height = ClientSize.Height / 2;
-    }
-
-    // ---------------------------------------------------------- small mode
-
-    private bool _small;
-    private Control _phoneStrip = null!;
-    private Panel _smallBar = null!;
-    private Rectangle _fullBounds;
-    private Size? _smallSize;
-    private int _scoringIndex;
-
-    /// <summary>Client size the first time small mode is used, at 96 DPI: a scoreboard you can keep beside a game.</summary>
-    private static readonly Size SmallStart = new(480, 206);
-
-    /// <summary>
-    /// The way back out of small mode: a slim strip under the scoreboard, in
-    /// its colours, with the one button on it.
-    /// </summary>
-    private Panel BuildSmallBar()
-    {
-        _smallBar = new Panel
-        {
-            Dock = DockStyle.Bottom,
-            Height = (int)Math.Round(34 * DeviceDpi / 96.0),
-            BackColor = ColorTranslator.FromHtml("#2b3846"),
-            Padding = new Padding(8, 2, 8, 6),
-            Visible = false
-        };
-
-        var icon = (int)Math.Round(20 * DeviceDpi / 96.0);
-        var full = new Button
-        {
-            Text = "Full size",
-            Image = Icons.Render(Icons.FullSize, icon, Color.White),
-            TextImageRelation = TextImageRelation.ImageBeforeText,
-            Dock = DockStyle.Right,
-            Width = (int)Math.Round(116 * DeviceDpi / 96.0),
-            TabStop = false,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = ColorTranslator.FromHtml("#3d4c5c"),
-            ForeColor = Color.White,
-            Font = new Font(FontFamily.GenericSansSerif, 9.5f, FontStyle.Bold)
-        };
-        full.FlatAppearance.BorderSize = 0;
-        full.Click += (_, _) => SetSmall(false);
-
-        _smallBar.Controls.Add(full);
-        return _smallBar;
-    }
-
-    /// <summary>
-    /// Small mode: just the scoreboard - names, score, the plus and minus,
-    /// the clocks and the centre button - in a window a fraction of the size,
-    /// for a night of singles when the rest is only in the way. Everything
-    /// else is hidden, not changed, and Full size puts the window back where
-    /// and how it was.
-    /// </summary>
-    private void SetSmall(bool small)
-    {
-        if (small == _small) return;
-
-        SuspendLayout();
-
-        if (small)
-        {
-            _fullBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-            WindowState = FormWindowState.Normal;
-
-            // Fill has to dock after the strip along the bottom, so it goes to
-            // the front of the docking order for as long as it fills.
-            _scoringIndex = Controls.GetChildIndex(_scoring);
-            _scoring.Dock = DockStyle.Fill;
-            _scoring.BringToFront();
-        }
-        else
-        {
-            _smallSize = ClientSize;
-            _scoring.Dock = DockStyle.Top;
-            Controls.SetChildIndex(_scoring, _scoringIndex);
-        }
-
-        _small = small;
-        _scoring.Compact = small;
-        _tabs.Visible = !small;
-        _phoneStrip.Visible = !small;
-        _smallBar.Visible = small;
-
-        if (small)
-        {
-            var scale = DeviceDpi / 96.0;
-            MinimumSize = new Size((int)(360 * scale), (int)(190 * scale));
-            ClientSize = _smallSize ?? new Size((int)(SmallStart.Width * scale), (int)(SmallStart.Height * scale));
-        }
-        else
-        {
-            MinimumSize = new Size(620, 700);
-            Bounds = _fullBounds;
-            _scoring.Height = ClientSize.Height / 2;
-        }
-
-        ResumeLayout();
-        SyncPace(_session);
-    }
-
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         base.OnFormClosed(e);
@@ -572,7 +459,7 @@ public sealed class MainWindow : Form
         _tick.Stop();
         SessionStore.Save(_session);
 
-        _banner?.Close();
+        foreach (var window in _open.Values.ToList()) window.CloseWithApp();
 
         // Not awaited: the process is on its way out either way, and blocking
         // the UI thread on a shutdown handshake would only risk a deadlock.
@@ -580,46 +467,21 @@ public sealed class MainWindow : Form
     }
 
     /// <summary>
-    /// The left and right arrows add a rack to that side; hold Alt to take one
-    /// off. Handled on the form rather than on the panel so they work wherever
-    /// the focus happens to be.
-    ///
-    /// A dropdown keeps the focus after a player or a setting is picked from
-    /// it, and would take the key too - an arrow there quietly picks another
-    /// player instead of scoring. Only typing has first call on it: a text
-    /// field, where the arrows move the cursor, or a dropdown whose list is
-    /// actually open.
-    /// </summary>
-    protected override bool ProcessCmdKey(ref Message message, Keys keyData)
-    {
-        if (Shortcuts.Read(keyData) is { } shortcut && !TypingInto(ActiveControl))
-        {
-            if (!Shortcuts.IsRepeat(message)) Score(shortcut.Side, shortcut.Delta);
-            return true;
-        }
-
-        return base.ProcessCmdKey(ref message, keyData);
-    }
-
-    private static bool TypingInto(Control? control) =>
-        control is TextBoxBase || control is ComboBox { DroppedDown: true };
-
-    /// <summary>
-    /// A rack from the PC - a button, a key, or a key in the banner. If it is
-    /// turned away for following the last rack too closely, say so over the
-    /// scoreboard for a few seconds.
+    /// A rack from the PC - a button on the scoring pad, or a key in any of the
+    /// windows. If it is turned away for following the last rack too closely,
+    /// the pad says so for a few seconds.
     /// </summary>
     private void Score(Side side, int delta)
     {
         // Shows on the button that it took the press, whether it came from
-        // the mouse, a key or the banner - and keeps it from being pressed
+        // the mouse, a key or another window - and keeps it from being pressed
         // again for the half second a double click is caught in. Not while
         // the match is being set up: that press is only going to be refused.
-        if (!_session.Editing) _scoring.Updating(side, delta);
+        if (!_session.Editing) Pad?.Scoring.Updating(side, delta);
 
         if (_session.Adjust(side, delta, ScoreSource.Pc) is not { } refusal) return;
 
-        _scoring.Notice = refusal.MessageFor(ScoreSource.Pc);
+        if (Pad is { } pad) pad.Scoring.Notice = refusal.MessageFor(ScoreSource.Pc);
         _noticeTimer.Stop();
         _noticeTimer.Start();
     }
@@ -634,22 +496,27 @@ public sealed class MainWindow : Form
     {
         // Rendered at whatever this display actually needs, so the outlines stay
         // sharp on a scaled screen instead of a small bitmap stretched up.
-        var icon = (int)Math.Round(22 * DeviceDpi / 96.0);
+        var icon = (int)Math.Round(20 * DeviceDpi / 96.0);
 
         _undo = Command("Previous match", Icons.Undo, icon, _session.UndoLastCommit);
         _reset = Command("Reset", Icons.RestartAlt, icon, ResetScores);
-        _bannerButton = Command("Banner", Icons.Tv, icon, ToggleBanner);
 
         _actions.Controls.Add(Command("Swap break", Icons.SwapHoriz, icon, _session.SwapBreak));
         _actions.Controls.Add(Command("Reset game clock", Icons.Timer, icon, _session.ResetGameClock));
         _actions.Controls.Add(_reset);
         _actions.Controls.Add(_undo);
-        _actions.Controls.Add(_bannerButton);
-        _actions.Controls.Add(Command("Small mode", Icons.SmallMode, icon, () => SetSmall(true)));
 
         _edit.Image = Icons.Render(Icons.Edit, icon, Ink);
-        _edit.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#c9b27d");
-        _edit.Click += (_, _) => _session.SetEditing(!_session.Editing);
+        _edit.TextAlign = ContentAlignment.MiddleCenter;
+        _edit.Edge = ColorTranslator.FromHtml("#c9b27d");
+        _edit.Click += (_, _) =>
+        {
+            _session.SetEditing(!_session.Editing);
+
+            // There is nothing to score with in this window, so starting a
+            // match brings up the thing that does.
+            if (!_session.Editing && Pad is null) Toggle(ScorePad.Key);
+        };
 
         _playersButton.Click += (_, _) => ShowPlayers();
     }
@@ -658,10 +525,6 @@ public sealed class MainWindow : Form
     /// The scan-to-watch code, down the right-hand side where it is always in
     /// view. It lived on the settings tab, which meant hunting for it whenever
     /// somebody new wanted to follow the game.
-    ///
-    /// Docked after the scoreboard on purpose, so it takes its width from the
-    /// tabs below rather than narrowing the scoreboard - that is the part that
-    /// has to be read from across the room.
     /// </summary>
     private Control BuildPhoneStrip()
     {
@@ -753,11 +616,13 @@ public sealed class MainWindow : Form
                 ? $"{first.Name} wants to score  (+{waiting.Count - 1} more waiting)"
                 : $"{first.Name} wants to score";
             _askBar.Visible = true;
+            Pad?.ShowAsk(_askLabel.Text);
         }
         else
         {
             _askingId = null;
             _askBar.Visible = false;
+            Pad?.ShowAsk(string.Empty);
         }
 
         var allowed = phones.Where(phone => phone.Status == PhoneStatus.Approved).ToList();
@@ -806,25 +671,17 @@ public sealed class MainWindow : Form
     /// <summary>One of the commands under the phone code: icon, then label, full width.</summary>
     private static Button Command(string text, string iconPath, int iconSize, Action onClick)
     {
-        var button = new Button
+        var button = new RoundButton
         {
             Text = text,
             Image = Icons.Render(iconPath, iconSize, Ink),
-            TextImageRelation = TextImageRelation.ImageBeforeText,
-            ImageAlign = ContentAlignment.MiddleLeft,
             TextAlign = ContentAlignment.MiddleLeft,
             Width = StripWidth,
-            Height = 40,
-            Margin = new Padding(0, 0, 0, 4),
-            Padding = new Padding(6, 0, 0, 0),
-            TabStop = false,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.White,
-            ForeColor = Ink,
-            Font = new Font(FontFamily.GenericSansSerif, 10f)
+            Height = 42,
+            Margin = new Padding(0, 0, 0, 3),
+            Font = new Font(FontFamily.GenericSansSerif, 9f)
         };
 
-        button.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#d5dde6");
         button.Click += (_, _) => onClick();
         return button;
     }
@@ -844,8 +701,8 @@ public sealed class MainWindow : Form
         _matchesPage = Page("Matches", WithSummary(_matches, _matchesSummary));
         _leaderboardPage = Page("Player stats", BuildStatsTab());
 
-        // The last two only mean anything in a round robin; SyncTabs takes
-        // them away for a one-off match rather than showing empty tables.
+        // Matches only means anything in a round robin; SyncTabs takes it
+        // away for a one-off match rather than showing an empty table.
         _tabs.TabPages.Add(_settingsPage);
         _tabs.TabPages.Add(_matchesPage);
         _tabs.TabPages.Add(_leaderboardPage);
@@ -862,16 +719,25 @@ public sealed class MainWindow : Form
         _history.Columns.Add("Side B", 200);
         _history.Columns.Add("Time", 75);
 
-        // Narrow enough that Time still fits beside the phone strip at the
-        // window's opening size, without a sideways scroll to find it.
-        _matches.Columns.Add("Set", 45);
-        _matches.Columns.Add("Round", 60);
+        _matches.Font = new Font(FontFamily.GenericSansSerif, 10.5f);
+        _matches.Columns.Add("Set", 48);
+        _matches.Columns.Add("Round", 78);
         _matches.Columns.Add("Home", 180);
-        _matches.Columns.Add("Score", 70);
+        _matches.Columns.Add("Score", 78);
         _matches.Columns.Add("Away", 180);
-        _matches.Columns.Add("Sitting", 100);
+        _matches.Columns.Add("Sitting", 92);
         _matches.Columns.Add("Status", 85);
         _matches.Columns.Add("Time", 75);
+
+        // Shared out over whatever width there is, so Time never ends up off
+        // the side with a scroll to find it.
+        int[] shares = [.. _matches.Columns.Cast<ColumnHeader>().Select(column => column.Width)];
+        _matches.SizeChanged += (_, _) =>
+        {
+            var room = _matches.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
+            if (room < 300) return;
+            for (var i = 0; i < shares.Length; i++) _matches.Columns[i].Width = room * shares[i] / shares.Sum();
+        };
     }
 
     /// <summary>
@@ -1123,8 +989,8 @@ public sealed class MainWindow : Form
         try
         {
             var session = _session;
-            _scoring.State = BuildScoringState(session);
-            if (_banner is not null) _banner.State = BuildBannerState(session);
+            if (Pad is { } pad) pad.Scoring.State = BuildScoringState(session);
+            SyncWindows(session);
 
             SyncCommands(session);
             SyncTabs(session);
@@ -1140,8 +1006,8 @@ public sealed class MainWindow : Form
     }
 
     /// <summary>
-    /// The match clock on the scoreboard and in the Matches row, and the pace
-    /// line under the scoreboard: the average match and when the last one
+    /// The match clock on the scoring pad and in the Matches row, and the pace
+    /// line along the bottom: the average match and when the last one
     /// should finish. Run every second as well as on every change.
     /// </summary>
     private void SyncPace(Session session)
@@ -1149,8 +1015,13 @@ public sealed class MainWindow : Form
         var pace = session.Pace();
         var clock = pace.Current is { } current ? Timing.Clock(current) : string.Empty;
 
-        _scoring.Clock = clock;
-        _scoring.GameClock = pace.Game is { } game ? Timing.Clock(game) : string.Empty;
+        var gameClock = pace.Game is { } game ? Timing.Clock(game) : string.Empty;
+        if (Pad is { } pad)
+        {
+            pad.Scoring.Clock = clock;
+            pad.Scoring.GameClock = gameClock;
+        }
+
         if (_playingRow is not null && _playingRow.SubItems[TimeColumn].Text != clock)
         {
             _playingRow.SubItems[TimeColumn].Text = clock;
@@ -1161,7 +1032,7 @@ public sealed class MainWindow : Form
             // No schedule, so nothing to project - but a night of several
             // races still has an average worth knowing.
             var played = session.Match.History.Count;
-            _pace.Visible = !_small && played > 0;
+            _pace.Visible = played > 0;
             if (played == 0) return;
 
             var line = played == 1 ? "1 match played" : $"{played} matches played";
@@ -1171,7 +1042,7 @@ public sealed class MainWindow : Form
             return;
         }
 
-        _pace.Visible = !_small;
+        _pace.Visible = true;
 
         var total = session.Config.Schedule.Length;
         var average = pace.Average is { } usual ? Timing.Clock(usual) : "—";
@@ -1205,19 +1076,21 @@ public sealed class MainWindow : Form
 
         // The centre button says what actually happens next: Start before a
         // match, Next match or New match once it is won, nothing in between.
-        _scoring.ActionText = session.CentreAction() ?? string.Empty;
+        if (Pad is { } pad)
+        {
+            pad.Scoring.ActionText = session.CentreAction() ?? string.Empty;
+            pad.Scoring.Locked = session.Editing;
+        }
 
         // A round robin's reset starts the whole evening again; a one-off
         // match only has the one score to clear, so say that.
         _reset.Text = roundRobin ? "Reset" : "Clear scores";
 
-        // Edit match while in play; Start - the same as the scoreboard's -
-        // while setting up.
+        // Edit match while in play; Start - the same as the scoring
+        // pad's - while setting up.
         var editing = session.Editing;
         _edit.Text = editing ? "Start" : "Edit match";
         _edit.BackColor = editing ? ColorTranslator.FromHtml("#d9a441") : Color.White;
-        _edit.ForeColor = Ink;
-        _scoring.Locked = editing;
 
         // The roster cannot change mid-match, so an open players window goes.
         if (!editing && _players is { IsDisposed: false }) _players.Close();
@@ -1482,29 +1355,157 @@ public sealed class MainWindow : Form
         _matches.EndUpdate();
     }
 
-    private void ToggleBanner()
+    // --------------------------------------------------- windows of their own
+
+    private ScorePad? Pad => _open.GetValueOrDefault(ScorePad.Key) as ScorePad;
+
+    private static readonly (string Key, string Name, string About)[] Windows =
+    [
+        (ScorePad.Key, "Scoring pad", "Large plus and minus buttons, for a touchscreen"),
+        (ScoreboardForm.Key, "Scoreboard", "Names and large scores, to read from a distance"),
+        (BannerForm.Key, "Banner", "The score on one line, with nothing round it"),
+        (TableForm.StandingsKey, "Standings", "Who is ahead in the round robin"),
+        (TableForm.MatchesKey, "Matches", "The round robin pairings, and the scores so far")
+    ];
+
+    private PopOut Create(string key)
     {
-        if (_banner is not null)
+        switch (key)
         {
-            _banner.Close();
-            _banner = null;
-            ShowBannerOpen(false);
+            case ScorePad.Key:
+                var pad = new ScorePad();
+                pad.Scoring.HomeDelta += (_, delta) => Score(Side.Home, delta);
+                pad.Scoring.AwayDelta += (_, delta) => Score(Side.Away, delta);
+                pad.Scoring.ActionClicked += (_, _) => PressCentre();
+                pad.Allowed += (_, _) => { if (_askingId is { } id) _server.Phones.Approve(id); };
+                pad.Denied += (_, _) => { if (_askingId is { } id) _server.Phones.Deny(id); };
+                return pad;
+
+            case ScoreboardForm.Key: return new ScoreboardForm();
+            case BannerForm.Key: return new BannerForm();
+            case TableForm.StandingsKey: return new TableForm(key, "Pool Score Standings", new Size(480, 300));
+            case TableForm.MatchesKey: return new TableForm(key, "Pool Score Matches", new Size(560, 520));
+            default: throw new ArgumentOutOfRangeException(nameof(key), key, null);
+        }
+    }
+
+    /// <summary>Opens the window, or closes it if it is open.</summary>
+    private void Toggle(string key)
+    {
+        if (_open.TryGetValue(key, out var already))
+        {
+            already.Close();
             return;
         }
 
-        _banner = new BannerForm { Owner = this, State = BuildBannerState(_session) };
-        _banner.Scored += (_, shortcut) => Score(shortcut.Side, shortcut.Delta);
-        _banner.FormClosed += (_, _) =>
+        var window = Create(key);
+        _open[key] = window;
+        window.Scored += (_, shortcut) => Score(shortcut.Side, shortcut.Delta);
+        window.FormClosed += (_, _) =>
         {
-            _banner = null;
-            ShowBannerOpen(false);
+            _open.Remove(key);
+            ShowOpen(key, false);
+            SyncWindows(_session);
         };
-        ShowBannerOpen(true);
-        _banner.Location = new Point(Left, Math.Max(0, Top - _banner.Height - 8));
-        _banner.Show();
+
+        ShowOpen(key, true);
+        Sync();
+        SyncPhones();
+        window.Show();
     }
 
-    /// <summary>The Banner button stays lit while the banner is open.</summary>
-    private void ShowBannerOpen(bool open) =>
-        _bannerButton.BackColor = open ? ColorTranslator.FromHtml("#d6e6f5") : Color.White;
+    /// <summary>A window's tile stays lit while that window is open.</summary>
+    private void ShowOpen(string key, bool open) => _tiles[key].Lit = open;
+
+    private void SyncWindows(Session session)
+    {
+        // Nothing to open these for outside a round robin. One already open
+        // can still be put away.
+        foreach (var key in new[] { TableForm.StandingsKey, TableForm.MatchesKey })
+        {
+            _tiles[key].Enabled = session.IsRoundRobin || _open.ContainsKey(key);
+        }
+
+        if (_open.Count == 0) return;
+
+        var line = BuildBannerState(session);
+        Snapshot? snapshot = null;
+
+        foreach (var (key, window) in _open)
+        {
+            switch (window)
+            {
+                case BannerForm banner:
+                    banner.State = line;
+                    break;
+
+                case ScoreboardForm board:
+                    board.State = line;
+                    break;
+
+                case TableForm table:
+                    snapshot ??= Snapshot.From(session, 0);
+                    table.Show(key == TableForm.StandingsKey
+                        ? TableForm.Standings(snapshot)
+                        : TableForm.Matches(snapshot));
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A tile for each window along the bottom, whichever tab is showing. This
+    /// window can be minimised once they are up: they stay where they are.
+    /// </summary>
+    private Control BuildTiles()
+    {
+        var row = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = Windows.Length, RowCount = 1 };
+        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        foreach (var (key, name, about) in Windows)
+        {
+            var tile = new WindowTile(key, name);
+            tile.Click += (_, _) => Toggle(key);
+            _tips.SetToolTip(tile, about);
+            _tiles[key] = tile;
+
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / Windows.Length));
+            row.Controls.Add(tile);
+        }
+
+        var heading = Heading("Windows");
+        heading.Dock = DockStyle.Left;
+        heading.AutoSize = true;
+
+        // The addresses to give OBS are on a page of their own.
+        var obs = new LinkLabel
+        {
+            Text = "Browser sources for OBS",
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            TabStop = false,
+            LinkColor = ColorTranslator.FromHtml("#2f6ea8"),
+            Font = new Font(FontFamily.GenericSansSerif, 10f)
+        };
+        obs.LinkClicked += (_, _) =>
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://localhost:4174/obs") { UseShellExecute = true });
+            }
+            catch (Exception)
+            {
+                // No browser to open it with; the README has the addresses.
+            }
+        };
+
+        var bar = new Panel { Dock = DockStyle.Top, Height = 28 };
+        bar.Controls.Add(heading);
+        bar.Controls.Add(obs);
+
+        var panel = new Panel { Dock = DockStyle.Bottom, Height = 146, Padding = new Padding(8, 8, 8, 6), BackColor = Paper };
+        panel.Controls.Add(row);
+        panel.Controls.Add(bar);
+        return panel;
+    }
 }

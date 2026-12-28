@@ -131,7 +131,11 @@ public sealed class ScoreServer : IAsyncDisposable
 
             var app = builder.Build();
 
-            app.MapGet("/", () => Results.Content(Page(), "text/html; charset=utf-8"));
+            app.MapGet("/", () => Results.Content(Page("phone"), "text/html; charset=utf-8"));
+
+            // Display-only pages for OBS browser sources: /obs/score and so
+            // on, and a list of them at /obs. The page reads its own address.
+            app.MapGet("/obs/{view?}", () => Results.Content(Page("obs"), "text/html; charset=utf-8"));
             app.MapGet("/api/state", () => Results.Content(_payload, "application/json"));
             app.MapGet("/api/events", Events);
             app.MapGet("/api/access", (HttpContext context) =>
@@ -148,7 +152,7 @@ public sealed class ScoreServer : IAsyncDisposable
             // and a POST coming back 200 would look like it had been accepted.
             app.MapFallback((HttpContext context) =>
                 HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)
-                    ? Results.Content(Page(), "text/html; charset=utf-8")
+                    ? Results.Content(Page("phone"), "text/html; charset=utf-8")
                     : Results.StatusCode(StatusCodes.Status405MethodNotAllowed));
 
             await app.StartAsync();
@@ -413,10 +417,10 @@ public sealed class ScoreServer : IAsyncDisposable
         await context.Response.Body.FlushAsync(context.RequestAborted);
     }
 
-    private static string Page()
+    private static string Page(string name)
     {
-        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("web/phone.html");
-        if (stream is null) return "<h1>Pool Score</h1><p>The phone view is missing from this build.</p>";
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream($"web/{name}.html");
+        if (stream is null) return "<h1>Pool Score</h1><p>This page is missing from this build.</p>";
 
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();

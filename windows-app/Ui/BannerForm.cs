@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using PoolScoreTracker.Domain;
 
 namespace PoolScoreTracker.Ui;
@@ -27,43 +28,46 @@ public sealed record BannerState(
 }
 
 /// <summary>
-/// The window OBS captures: fixed size, no scoring controls, nothing but the
-/// score line. Drawn with GDI+ on purpose - a GDI+ paint lands in the window's
-/// redirection bitmap, so every capture method works, on any Windows version,
-/// including OBS's BitBlt and while the window is buried behind others. That is
-/// the whole reason this is not another WebView.
+/// The score line, on nothing: the window is transparent, always the same size,
+/// and only the rounded card on it can be seen. The scores stay in the middle
+/// and the card reaches out just far enough each side for the names, so short
+/// names do not leave a wide empty bar.
+///
+/// Drag it by the card. It has no title bar, so its tile or a right click
+/// closes it.
 /// </summary>
-public sealed class BannerForm : Form
+public sealed class BannerForm : PopOut
 {
-    // Deliberately NOT FixedToolWindow: that sets WS_EX_TOOLWINDOW, and OBS
-    // drops tool windows from its window list entirely.
-    private const int DefaultWidth = 1280;
-    private const int DefaultHeight = 96;
+    public const string Key = "line";
 
-    private static readonly Color Ink = ColorTranslator.FromHtml("#2b3846");
+    /// <summary>
+    /// The near-black of the OBS views, but more solid: this one sits over other
+    /// windows, whose text would show through and muddle the names.
+    /// </summary>
+    private static readonly Color Ink = Color.FromArgb(222, 22, 22, 22);
 
     /// <summary>The scores sit on their own darker block, the way a TV graphic does.</summary>
-    private static readonly Color Block = ColorTranslator.FromHtml("#16202b");
+    private static readonly Color Block = Color.FromArgb(92, 0, 0, 0);
 
     private static readonly Color Paper = Color.White;
-    private static readonly Color Muted = ColorTranslator.FromHtml("#8ea0b4");
-    private static readonly Color Empty = ColorTranslator.FromHtml("#33445a");
+    private static readonly Color Muted = ColorTranslator.FromHtml("#c0c0c0");
+    private static readonly Color Empty = Color.FromArgb(51, 255, 255, 255);
     private static readonly Color Hill = ColorTranslator.FromHtml("#d9a441");
+
+    /// <summary>The window's size in pixels, always. What it shows is centred on it.</summary>
+    private static readonly Size Canvas = new(1280, 96);
 
     private BannerState _state = BannerState.Blank;
 
-    public BannerForm()
+    // The title is what OBS finds the window by, so it stays as it was.
+    public BannerForm() : base(Key, "Pool Score Banner", Canvas, Size.Empty, fixedSize: true)
     {
-        Text = "Pool Score Banner";
-        FormBorderStyle = FormBorderStyle.FixedSingle;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        ShowInTaskbar = false;
-        ClientSize = new Size(DefaultWidth, DefaultHeight);
-        BackColor = Ink;
-        DoubleBuffered = true;
-        StartPosition = FormStartPosition.Manual;
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Close banner", null, (_, _) => Close());
+        _menu = menu;
     }
+
+    private readonly ContextMenuStrip _menu;
 
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -74,12 +78,9 @@ public sealed class BannerForm : Form
         {
             if (_state == value) return;
             _state = value;
-            Invalidate();
+            Render();
         }
     }
-
-    /// <summary>Raised when a scoring key is pressed while the banner has focus.</summary>
-    public event EventHandler<(Side Side, int Delta)>? Scored;
 
     // ------------------------------------------------- a window class of its own
 
@@ -101,6 +102,7 @@ public sealed class BannerForm : Form
         {
             var parameters = base.CreateParams;
             if (RegisterWindowClass()) parameters.ClassName = WindowClass;
+            parameters.ExStyle |= Native.WS_EX_LAYERED;
             return parameters;
         }
     }
@@ -118,7 +120,7 @@ public sealed class BannerForm : Form
         var user32 = Native.GetModuleHandle("user32.dll");
         var windowClass = new Native.WNDCLASSEX
         {
-            cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<Native.WNDCLASSEX>(),
+            cbSize = (uint)Marshal.SizeOf<Native.WNDCLASSEX>(),
             style = Native.CS_GLOBALCLASS | Native.CS_DBLCLKS,
             lpfnWndProc = Native.GetProcAddress(user32, "DefWindowProcW"),
             hInstance = Native.GetModuleHandle(null),
@@ -127,7 +129,7 @@ public sealed class BannerForm : Form
         };
 
         var registered = Native.RegisterClassEx(ref windowClass) != 0
-                         || System.Runtime.InteropServices.Marshal.GetLastWin32Error() == Native.ERROR_CLASS_ALREADY_EXISTS;
+                         || Marshal.GetLastWin32Error() == Native.ERROR_CLASS_ALREADY_EXISTS;
 
         _classReady = registered && windowClass.lpfnWndProc != IntPtr.Zero;
         return _classReady.Value;
@@ -140,8 +142,46 @@ public sealed class BannerForm : Form
         public const int IDC_ARROW = 32512;
         public const int ERROR_CLASS_ALREADY_EXISTS = 1410;
 
-        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential,
-            CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        public const int WS_EX_LAYERED = 0x00080000;
+        public const int WM_NCHITTEST = 0x0084;
+        public const int WM_NCRBUTTONUP = 0x00A5;
+        public const int HTCAPTION = 2;
+        public const int ULW_ALPHA = 2;
+        public const byte AC_SRC_ALPHA = 1;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct BLENDFUNCTION
+        {
+            public byte BlendOp;
+            public byte BlendFlags;
+            public byte SourceConstantAlpha;
+            public byte AlphaFormat;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screen, IntPtr position, ref Size size,
+            IntPtr source, ref Point from, int colourKey, ref BLENDFUNCTION blend, int flags);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetDC(IntPtr window);
+
+        [DllImport("user32.dll")]
+        public static extern int ReleaseDC(IntPtr window, IntPtr dc);
+
+        [DllImport("gdi32.dll")]
+        public static extern IntPtr CreateCompatibleDC(IntPtr dc);
+
+        [DllImport("gdi32.dll")]
+        public static extern bool DeleteDC(IntPtr dc);
+
+        [DllImport("gdi32.dll")]
+        public static extern IntPtr SelectObject(IntPtr dc, IntPtr item);
+
+        [DllImport("gdi32.dll")]
+        public static extern bool DeleteObject(IntPtr item);
+
+        [StructLayout(LayoutKind.Sequential,
+            CharSet = CharSet.Unicode)]
         public struct WNDCLASSEX
         {
             public uint cbSize;
@@ -158,47 +198,90 @@ public sealed class BannerForm : Form
             public IntPtr hIconSm;
         }
 
-        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         public static extern ushort RegisterClassEx(ref WNDCLASSEX windowClass);
 
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [DllImport("user32.dll")]
         public static extern IntPtr LoadCursor(IntPtr instance, int name);
 
-        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
         public static extern IntPtr GetModuleHandle(string? name);
 
-        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Ansi)]
+        [DllImport("kernel32.dll", CharSet = CharSet.Ansi)]
         public static extern IntPtr GetProcAddress(IntPtr module, string name);
     }
 
-    /// <summary>Exact pixel size for the capture, so OBS needs no cropping.</summary>
-    public void SetCaptureSize(int width, int height) => ClientSize = new Size(width, height);
+    // ------------------------------------------------------------ transparency
 
-    /// <summary>
-    /// The scoring keys work here too. There are no controls in this window for
-    /// a letter to belong to, so anything the scorer recognises is theirs.
-    /// </summary>
-    protected override bool ProcessCmdKey(ref Message message, Keys keyData)
+    protected override void OnHandleCreated(EventArgs e)
     {
-        if (Shortcuts.Read(keyData) is { } shortcut)
-        {
-            if (!Shortcuts.IsRepeat(message)) Scored?.Invoke(this, shortcut);
-            return true;
-        }
-
-        return base.ProcessCmdKey(ref message, keyData);
+        base.OnHandleCreated(e);
+        Render();
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    /// <summary>
+    /// Draws the card and hands it to Windows with its transparency. This is a
+    /// layered window: it is never painted, only given a new picture, and that
+    /// is what lets the rounded corners fade smoothly into what is behind.
+    /// </summary>
+    private void Render()
     {
-        var g = e.Graphics;
+        if (!IsHandleCreated || IsDisposed) return;
+
+        using var picture = new Bitmap(Canvas.Width, Canvas.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(picture)) DrawCard(g);
+
+        var screen = Native.GetDC(IntPtr.Zero);
+        var memory = Native.CreateCompatibleDC(screen);
+        var handle = picture.GetHbitmap(Color.FromArgb(0));
+        var old = Native.SelectObject(memory, handle);
+
+        try
+        {
+            var size = picture.Size;
+            var from = Point.Empty;
+            var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = 255, AlphaFormat = Native.AC_SRC_ALPHA };
+            Native.UpdateLayeredWindow(Handle, screen, IntPtr.Zero, ref size, memory, ref from, 0, ref blend, Native.ULW_ALPHA);
+        }
+        finally
+        {
+            Native.SelectObject(memory, old);
+            Native.DeleteObject(handle);
+            Native.DeleteDC(memory);
+            Native.ReleaseDC(IntPtr.Zero, screen);
+        }
+    }
+
+    /// <summary>The whole card works as a title bar; a right click, or a long press, offers to close it.</summary>
+    protected override void WndProc(ref Message message)
+    {
+        switch (message.Msg)
+        {
+            case Native.WM_NCHITTEST:
+                message.Result = Native.HTCAPTION;
+                return;
+
+            case Native.WM_NCRBUTTONUP:
+                _menu.Show(Cursor.Position);
+                return;
+        }
+
+        base.WndProc(ref message);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _menu.Dispose();
+        base.Dispose(disposing);
+    }
+
+    private void DrawCard(Graphics g)
+    {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
-        g.Clear(Ink);
 
-        var height = ClientSize.Height;
-        var width = ClientSize.Width;
-        if (width < 200 || height < 50) return;
+        var width = Canvas.Width;
+        var height = Canvas.Height;
 
         // The score block takes more of the height than it did at 120px, so
         // trimming the banner costs mostly margin rather than the numbers.
@@ -217,7 +300,7 @@ public sealed class BannerForm : Form
         // just the block, saying so.
         if (_state.Waiting)
         {
-            DrawWaiting(g, width, blockTop, blockHeight, pad);
+            DrawWaiting(g, width, height, blockTop, blockHeight, pad);
             return;
         }
 
@@ -242,11 +325,24 @@ public sealed class BannerForm : Form
         var blockWidth = pad * 2 + parts.Sum() + gap * (parts.Length - 1);
         var blockLeft = (width - blockWidth) / 2f;
 
-        using (var path = RoundedRect(new RectangleF(blockLeft, blockTop, blockWidth, blockHeight), blockHeight * 0.16f))
-        using (var brush = new SolidBrush(Block))
-        {
-            g.FillPath(brush, path);
-        }
+        // Long names go on two lines, a player to each, rather than on one that
+        // runs across the picture. Both sides do it together, so they match.
+        var sideWidth = Math.Min(LongestLine, blockLeft - gap - dotSpace - pad);
+        var separator = TooLong(g, _state.HomeNames, height * 0.38f, sideWidth)
+                        || TooLong(g, _state.AwayNames, height * 0.38f, sideWidth) ? null : " | ";
+        var nameBox = new SizeF(sideWidth, height - gap);
+        var nameSize = Math.Min(
+            Measure(g, _state.HomeNames, separator, height * 0.38f, nameBox),
+            Measure(g, _state.AwayNames, separator, height * 0.38f, nameBox));
+
+        // The card reaches from the outside of one side's names to the
+        // outside of the other's. Room for the break dot is always in it, so
+        // it does not change size as the break moves.
+        var cardLeft = CardEdge(g, _state.HomeNames, separator, nameSize, sideWidth, blockLeft, gap, dotSpace, pad);
+        var cardRight = width - CardEdge(g, _state.AwayNames, separator, nameSize, sideWidth, blockLeft, gap, dotSpace, pad);
+        DrawPlate(g, new RectangleF(cardLeft, 0, cardRight - cardLeft, height), height * 0.2f, Ink);
+
+        DrawPlate(g, new RectangleF(blockLeft, blockTop, blockWidth, blockHeight), blockHeight * 0.16f, Block);
 
         // Laid out first, drawn second: the race has to be placed against where
         // the two scores actually end up, not where its own slot happens to be.
@@ -288,35 +384,54 @@ public sealed class BannerForm : Form
             g.DrawString(race, raceFont, muted, middle - size.Width / 2f, centre - size.Height / 2f);
         }
 
-        // Names take whatever is left either side of the block, less a margin
-        // so a long one does not run right up to the edge of the capture.
-        var sideWidth = Math.Max(0f, blockLeft - gap - dotSpace - pad);
-        var nameBox = new SizeF(sideWidth, height - gap);
-        var nameSize = Math.Min(
-            Measure(g, _state.HomeNames, height * 0.38f, nameBox),
-            Measure(g, _state.AwayNames, height * 0.38f, nameBox));
-
-        DrawName(g, _state.HomeNames, nameSize, nameBox, blockLeft - gap, centre,
+        DrawName(g, _state.HomeNames, separator, nameSize, nameBox, blockLeft - gap, centre,
                  rightAligned: true, breaking: _state.Breaking == Side.Home, dot, dotSpace);
 
-        DrawName(g, _state.AwayNames, nameSize, nameBox, blockLeft + blockWidth + gap, centre,
+        DrawName(g, _state.AwayNames, separator, nameSize, nameBox, blockLeft + blockWidth + gap, centre,
                  rightAligned: false, breaking: _state.Breaking == Side.Away, dot, dotSpace);
+    }
+
+    /// <summary>As wide as one side's names may be, in pixels.</summary>
+    private const float LongestLine = 290f;
+
+    private static bool TooLong(Graphics g, string[] names, float size, float room)
+    {
+        if (names.Length < 2) return false;
+        using var font = new Font(FontFamily.GenericSansSerif, size, FontStyle.Bold, GraphicsUnit.Pixel);
+        return g.MeasureString(string.Join(" | ", names), font).Width > room;
+    }
+
+    /// <summary>How far in from the side of the window the card starts.</summary>
+    private static float CardEdge(
+        Graphics g, string[] names, string? separator, float size, float room, float blockLeft, float gap, float dotSpace, float pad)
+    {
+        // Nobody picked yet: just a border round the scores.
+        if (names.Length == 0) return blockLeft - gap;
+
+        using var block = NameLayout.At(g, names, separator, size, room, FontStyle.Bold);
+        var widest = block.Lines.Max(line => g.MeasureString(line, block.Font).Width);
+        return Math.Max(0f, blockLeft - gap - dotSpace - widest - pad);
+    }
+
+    private static void DrawPlate(Graphics g, RectangleF box, float radius, Color colour)
+    {
+        using var path = Shapes.RoundedRect(box, radius);
+        using var brush = new SolidBrush(colour);
+        g.FillPath(brush, path);
     }
 
     private const string WaitingText = "WAITING FOR MATCH";
 
-    private static void DrawWaiting(Graphics g, int width, float blockTop, float blockHeight, float pad)
+    private static void DrawWaiting(Graphics g, int width, int height, float blockTop, float blockHeight, float pad)
     {
         using var font = new Font(FontFamily.GenericSansSerif, blockHeight * 0.34f, FontStyle.Bold, GraphicsUnit.Pixel);
         var text = g.MeasureString(WaitingText, font);
         var blockWidth = text.Width + pad * 4;
         var blockLeft = (width - blockWidth) / 2f;
 
-        using (var path = RoundedRect(new RectangleF(blockLeft, blockTop, blockWidth, blockHeight), blockHeight * 0.16f))
-        using (var brush = new SolidBrush(Block))
-        {
-            g.FillPath(brush, path);
-        }
+        var border = blockTop;
+        DrawPlate(g, new RectangleF(blockLeft - border, 0, blockWidth + border * 2, height), height * 0.2f, Ink);
+        DrawPlate(g, new RectangleF(blockLeft, blockTop, blockWidth, blockHeight), blockHeight * 0.16f, Block);
 
         using var paper = new SolidBrush(Paper);
         g.DrawString(WaitingText, font, paper,
@@ -359,24 +474,24 @@ public sealed class BannerForm : Form
         for (var i = 0; i < target; i++)
         {
             var cell = new RectangleF(box.Left + i * (segment + gap), box.Top, segment, box.Height);
-            using var path = RoundedRect(cell, radius);
+            using var path = Shapes.RoundedRect(cell, radius);
             using var brush = new SolidBrush(i < score ? lit ? Hill : Paper : Empty);
             g.FillPath(brush, path);
         }
     }
 
     /// <summary>Largest font size at which this side's names fit the box.</summary>
-    private static float Measure(Graphics g, string[] names, float preferred, SizeF box)
+    private static float Measure(Graphics g, string[] names, string? separator, float preferred, SizeF box)
     {
-        using var block = NameLayout.Fit(g, names, " | ", preferred, 10f, box, FontStyle.Bold);
+        using var block = NameLayout.Fit(g, names, separator, preferred, 10f, box, FontStyle.Bold);
         return block.Font.Size;
     }
 
-    private static void DrawName(Graphics g, string[] names, float fontSize, SizeF box,
+    private static void DrawName(Graphics g, string[] names, string? separator, float fontSize, SizeF box,
                                  float edge, float centre,
                                  bool rightAligned, bool breaking, int dot, float dotSpace)
     {
-        using var block = NameLayout.At(g, names, " | ", fontSize, box.Width, FontStyle.Bold);
+        using var block = NameLayout.At(g, names, separator, fontSize, box.Width, FontStyle.Bold);
 
         var area = new RectangleF(
             rightAligned ? edge - dotSpace - box.Width : edge + dotSpace,
@@ -391,17 +506,5 @@ public sealed class BannerForm : Form
         using var gold = new SolidBrush(Hill);
         var dotX = rightAligned ? edge - dot : edge;
         g.FillEllipse(gold, dotX, centre - dot / 2f, dot, dot);
-    }
-
-    private static GraphicsPath RoundedRect(RectangleF r, float radius)
-    {
-        var d = Math.Max(1f, radius * 2);
-        var path = new GraphicsPath();
-        path.AddArc(r.Left, r.Top, d, d, 180, 90);
-        path.AddArc(r.Right - d, r.Top, d, d, 270, 90);
-        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        path.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
     }
 }

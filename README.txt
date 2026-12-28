@@ -10,7 +10,7 @@ Singles and doubles one-off matches support per-player / per-team handicaps
 (each side can race to a different number).
 
 Both versions are built to be streamed - see STREAMING below. The Windows app
-has a separate banner window for OBS to capture. In the browser version it is
+has pages for OBS to show as browser sources. In the browser version it is
 the top scoreboard line, with a thin progress strip beneath it: the current set
 and round on the left, who is sitting out on the right, and a marker per set in
 between - solid for the sets already played, tall for the set being played now,
@@ -26,18 +26,18 @@ set up. Players and Shuffle player order sit with the line-up.
 WHILE SETTING UP
   - Everything on the Match settings tab can be changed, and so can Players.
   - Nothing can be scored: the plus and minus are faded, and a press (on the
-    PC, a key, the banner or a phone) just says to press Start.
-  - The banner shows WAITING FOR MATCH instead of names that may not be the
-    ones about to play. Phones say "Waiting for match" too.
+    PC, a key, the scoring pad or a phone) just says to press Start.
+  - The scoreboard, the banner and OBS show WAITING FOR MATCH instead of
+    names that may not be the ones about to play. Phones say "Waiting for match" too.
   - Shuffle player order deals the players into a random order - the cards
     you would otherwise draw. In a round robin it works until the first match
     is scored (Reset puts it back); in singles and doubles it picks random
     sides.
 
 START
-  Start - the big button on the scoreboard, or on an allowed phone - ends
-  setting up and starts the match clock. Pressing Edit match again does the
-  same thing.
+  Start - over the settings, on the scoring pad, or on an allowed phone -
+  ends setting up and starts the match clock. Pressed over the settings it
+  opens the scoring pad too, if that is not already up.
 
 WHILE PLAYING
   The settings, the line-up and Players are locked, so nobody changes a
@@ -98,7 +98,7 @@ nights of several sets:
 - The Player stats tab shows Wins and Games from those races (no Possible -
   there is nothing scheduled to play), with the history under it: when each
   finished, the score, the winner marked, and how long it took.
-- The line under the scoreboard gives how many have been played and the
+- The line along the bottom of the main window gives how many have been played and the
   average match. "Clear history" on that tab starts the night afresh; the
   race on the board is left alone. Singles and doubles keep separate
   histories, and phones see them too.
@@ -109,14 +109,14 @@ MATCH TIMES (Windows app)
 - What is timed is the games (see GAME TIMES). A match's time is its games
   added up, so the changeover and any break between matches are not counted
   as play.
-- Press Start (the gold button between the scores, or on an allowed phone)
+- Press Start (over the settings, on the scoring pad, or on an allowed phone)
   when the players are at the table: that puts the match and its first game
   on the clock. Next match and New match no longer start the clock - the next
   match waits for its own Start. Forget it and the first rack still starts
   the match, but that first game has no time.
-- The time so far sits at the top of the scoreboard, between the names, and
+- The time so far sits at the top of the scoring pad, between the scores, and
   every played set's time is in the Matches tab.
-- A line under the scoreboard gives the average match so far, how many are
+- A line along the bottom gives the average match so far, how many are
   left, and the projected finish: the average number of games a match takes
   times the average game time, for the matches still to play (and whatever
   the match on the table still needs). Games to a match come from the
@@ -154,13 +154,13 @@ GAME TIMES
 NO DOUBLE-SCORING (Windows app)
 -------------------------------------------------------------------
 Every change to the score is tagged with who sent it: the PC (its buttons,
-its keys and the banner all count as one), or each phone by its own name.
+its keys and its other windows all count as one), or each phone by its own name.
 
 - Someone else's plus: once a rack is added, nobody else can add one for 5
   seconds. No rack is played that quickly, so a plus from someone else inside
   it is two people scoring the same rack without noticing - two phones, or a
   phone and the laptop, hitting + together. They are told who just updated
-  the score (on the PC across the scoreboard, on a phone under its score,
+  the score (on the PC across the scoring pad, on a phone under its score,
   that phone only).
 - Your own clicks are never held up for long: only half a second, which
   catches an accidental double click. The button you pressed shows dots for
@@ -177,44 +177,42 @@ TWO WAYS TO RUN IT
    One file. Nothing to install: no Node.js, and no WebView2 either - the app
    draws its own scoreboard. Copy it anywhere and double-click.
 
-   The window is in two halves. The top half is the scoring area, sized to be
-   read from across the room: each side's names with the score beneath them,
-   and two narrow bars down the middle - one box per rack in that side's race,
-   filling as racks are won. They turn pale gold when a side is on the hill and
-   full gold once it has won.
+   The main window is for setting up: the tabs are Match settings, Player
+   stats and - in a round robin only - Matches. Players, on the Match settings
+   tab, opens the roster. Down the right is the phone code, and under it Swap
+   break, Reset game clock, Reset - called Clear scores in singles and doubles,
+   where there is only the one score to clear - and Previous match (round robin,
+   once one is played). The average match, matches left and projected finish run
+   along the very bottom.
 
-   Under each score is the race that side is chasing - "RACE TO 3" - small and
-   grey, because the number rarely changes and the score always does. On a
-   handicap the two sides show different numbers, which is the point of it.
+   WINDOWS - scoring, and everything there is to look at, is in windows of its
+   own. A tile for each runs along the bottom, lit while that window is open:
+     Scoring pad   for a touchscreen: one large plus a side, a small minus
+                   under it for a wrong press, and one strip with the names,
+                   scores and clocks; phones asking to score show up here too
+     Scoreboard    names and large scores, to read from a distance
+     Banner        the score on one line, on a transparent background
+     Standings     round robins only: the running player standings
+     Matches       round robins only: the pairings, and the scores so far
+   Set the match up, open the ones you want, and minimise the main window: they
+   stay where they are. Move and resize them as you like, on any monitor, and
+   everything in them grows and shrinks with the window. Double-click one (or
+   F11) for full screen and Escape to come back; the scoring pad takes F11 only,
+   because it is there to be tapped. Each remembers its place, the ones left
+   open reopen with the app, and the screens do not go to sleep while any is up.
 
-   Score with the big -/+ buttons, or from the keyboard:
-     LEFT ARROW    add a rack to the left side     ALT+LEFT    take one off
-     RIGHT ARROW   add a rack to the right side    ALT+RIGHT   take one off
-   The arrows point at the side they score. They work wherever the focus is,
-   including a player dropdown you have just picked from - only a text box,
-   or a dropdown with its list open, keeps the arrow for itself.
+   The banner is the exception: always 1280 x 96, with no title bar. Only the
+   rounded card shows, and it is just wide enough for the names. Drag it by the
+   card; its tile, or a right click on it, closes it.
 
-   The gold button between the scores says what happens next: Start before a
+   The gold button on the scoring pad says what happens next: Start before a
    match (it puts the match and its first game on the clock), then Next match
    - New match in singles and doubles - once a side has won.
 
-   Under the scoreboard are the tabs: Match settings, Player stats, and - in a
-   round robin only - Matches. Down the right is the phone code, and under it
-   the buttons used while playing: Swap break, Reset game clock, Reset - called
-   Clear scores in singles and doubles, where there is only the one score to
-   clear - Previous match (round robin, once one is played), Banner and Small
-   mode. Players, on the Match settings tab, opens the roster in its own
-   window. The average match, matches left and projected finish run along the
-   very bottom.
-
-   SMALL MODE shrinks the window to just the scoreboard - names, score, the
-   plus and minus, the clocks and the centre button - for when the rest is in
-   the way, say a night of singles. The arrow keys work as usual. "Full size"
-   along its bottom edge puts the window back where and how it was; the small
-   window remembers its own size if you resize it.
-
-   "Banner" opens a separate fixed-size window with just the score line in it -
-   that is the one to point OBS at (see STREAMING below).
+   Score on the pad, or from the keyboard with any of these windows in front
+   (but not the main one):
+     LEFT ARROW    add a rack to the left side     ALT+LEFT    take one off
+     RIGHT ARROW   add a rack to the right side    ALT+RIGHT   take one off
 
    It serves the phone view itself, so phones on the same wifi can watch -
    and score, once you allow them - without anything else running.
@@ -274,9 +272,9 @@ WINDOWS APP - anyone can watch, you choose who scores
   under it.
 - Every phone gets the live score, the player stats, the full schedule with
   each played set's time, and the average match and projected finish.
-- To score, a phone types a name and taps "Ask to score". A bar appears under
-  the scoreboard on the PC - "Dave wants to score" - with Allow and Deny. It
-  never covers the score or takes focus, and the OBS banner never shows it.
+- To score, a phone types a name and taps "Ask to score". A bar appears
+  across the main window and the scoring pad - "Dave wants to score" - with
+  Allow and Deny. It never takes focus, and OBS never shows it.
   Several asks at once queue up and are answered one at a time.
 - An allowed phone gets a minus and a plus beside each side's score, and the
   same gold button as the PC under them: Start before a match, then Next
@@ -327,28 +325,42 @@ BROWSER APP - scoring from phones
 -------------------------------------------------------------------
 STREAMING
 -------------------------------------------------------------------
-WINDOWS APP
-- Click "Banner". A separate fixed-size window opens with nothing in it
-  but the score line. In OBS add a Window Capture and pick
-  "[PoolScore.exe]: Pool Score Banner". No cropping needed - the window
-  is exactly the size it captures at.
-- OBS can only ever pick up the banner, never the main window. The banner
-  is a window of its own type, so even when OBS cannot find it straight
-  away - the app was already running when OBS started, say - it has
-  nothing else of ours to fall back on. Close the banner and the capture
-  simply finds nothing until you open it again.
-  Coming from 1.5.1 or earlier: open the Window Capture's properties once
-  and pick "[PoolScore.exe]: Pool Score Banner" again, so OBS saves the
-  banner's new window type. Leave Window Match Priority on its default,
-  "Match title, otherwise find window of same type".
+WINDOWS APP - browser sources
+- With the app open, add a Browser source in OBS and give it one of these as
+  its URL, with the width and height beside it:
+    http://localhost:4174/obs/score       1280 x 96    the score line
+    http://localhost:4174/obs/corner       384 x 135   a small score box
+    http://localhost:4174/obs/standings    800 x 400   round robin standings
+    http://localhost:4174/obs/schedule    1000 x 750   round robin pairings
+  The last two show nothing at all in singles and doubles.
+  http://localhost:4174/obs lists them with a button to copy each one.
+- Each view fills whatever width it is given, so for a bigger or smaller one
+  change the source's width and height rather than stretching it. Everything
+  around the view is transparent, and the views themselves are a dark tint the
+  picture shows through. The score line is only as wide as the names need,
+  with the scores always in the middle; long names go on two lines, a player
+  to each.
+- After updating Pool Score, use Refresh in each source's properties: OBS
+  keeps the page it already has.
+- "Browser sources for OBS", over the window tiles, opens that list.
+- They only show the score; nothing on them can change it.
+- Open Pool Score before OBS. A source that loaded while the app was closed
+  stays blank - use Refresh in its properties. Once loaded it looks after
+  itself: it disappears about 10 seconds after the app closes, rather than
+  leaving an old score up, and comes back with it.
+- If OBS runs on another PC on the same network, use the address under the
+  phone code in place of localhost:4174.
+
+WINDOWS APP - the banner window
+- For a stream, use the /obs/score browser source above: it looks the same and
+  its transparency always works. The Banner tile is for having it on a
+  desktop.
+- It is still called "[PoolScore.exe]: Pool Score Banner" for an OBS Window
+  Capture set up with an older version, but it is a transparent window now, so
+  whether the background comes through depends on the capture method.
 - The race sits between the two scores in brackets: (3) while both sides are
   chasing the same total, and (3/5) - home first - when a handicap has them
   chasing different ones.
-- The scoring keys work in this window too, so clicking the banner to drag it
-  onto the right monitor does not leave the keyboard dead.
-- Any capture method works, including BitBlt, and it keeps working while the
-  window is behind others. The banner is drawn by the app itself rather than by
-  a browser engine, which is what makes that true.
 
 BROWSER APP
 - Add  /?view=board  to the address (e.g. http://localhost:4174/?view=board)

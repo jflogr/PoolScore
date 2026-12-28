@@ -31,21 +31,15 @@ public sealed record ScoringState(
 }
 
 /// <summary>
-/// The scoring area, filling the top half of the window. Everything here is
-/// sized to be read from across the room: the names, then the score under them
-/// as large as the space allows, with the two race bars running the full height
-/// down the middle.
-///
-/// The bars are always the same height and sit side by side, so what you compare
-/// is how full each one is. That stays honest when the sides race to different
-/// totals on a handicap - a race to 3 gets three tall boxes, a race to 5 gets
-/// five shorter ones, and the fuller bar really is the closer side.
+/// The scoring area, for somebody close enough to touch it: the plus buttons
+/// take most of the space, and the names, scores and clocks share one strip
+/// above them, no bigger than a title. The scoreboard and the banner are what
+/// everybody else reads.
 /// </summary>
 public sealed class ScoringPanel : Control
 {
     private static readonly Color Ink = ColorTranslator.FromHtml("#2b3846");
     private static readonly Color Paper = Color.White;
-    private static readonly Color Unwon = ColorTranslator.FromHtml("#3d4c5c");
 
     /// <summary>Halfway from white to gold: nearly there, but not there.</summary>
     private static readonly Color Hill = ColorTranslator.FromHtml("#ecd2a0");
@@ -67,7 +61,6 @@ public sealed class ScoringPanel : Control
     private string _gameClock = string.Empty;
     private string _notice = string.Empty;
     private bool _locked;
-    private bool _compact;
     private Rectangle _homeMinus, _homePlus, _awayMinus, _awayPlus, _action;
     private Rectangle? _hot;
 
@@ -114,7 +107,7 @@ public sealed class ScoringPanel : Control
         }
     }
 
-    /// <summary>How long this match has been going, over the bars. Empty before it starts.</summary>
+    /// <summary>How long this match has been going. Empty before it starts.</summary>
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Clock
@@ -160,27 +153,6 @@ public sealed class ScoringPanel : Control
         }
     }
 
-    /// <summary>
-    /// Small mode: names at a fixed 18pt on one line, the score about half
-    /// its usual size and smaller buttons, laid out for a window only a
-    /// couple of hundred pixels high.
-    /// </summary>
-    [Browsable(false)]
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public bool Compact
-    {
-        get => _compact;
-        set
-        {
-            if (_compact == value) return;
-            _compact = value;
-            Invalidate();
-        }
-    }
-
-    /// <summary>The 18pt the names are set at in small mode, in pixels on this display.</summary>
-    private float CompactNamePixels => 18f * DeviceDpi / 72f;
-
     private int Dpi(int pixels) => (int)Math.Round(pixels * DeviceDpi / 96f);
 
     /// <summary>A short word across the middle - a rack turned away, say. Empty for none.</summary>
@@ -213,86 +185,91 @@ public sealed class ScoringPanel : Control
 
         var w = ClientSize.Width;
         var h = ClientSize.Height;
-        if (w < 200 || h < (_compact ? 90 : 150)) return;
+        if (w < 200 || h < 90) return;
 
-        // The bars are narrow now, so the two sides get almost the whole width
-        // for their names and scores.
-        var barArea = (int)(w * 0.11);
-        var columnWidth = (w - barArea) / 2;
+        var pad = Dpi(8);
 
-        int pad, buttonHeight, buttonTop, nameHeight, numberTop, numberHeight, raceHeight, clockHeight, gameHeight;
+        // A plus fills each half; the minus is only there to take back a wrong
+        // press, so it is small and out of the way at the bottom.
+        // The text grows a little with the pad and then stops: everything
+        // after that goes to the buttons.
+        var strip = Math.Clamp((int)(h * 0.18f), Dpi(30), Dpi(60));
+        var middle = Math.Clamp((int)(w * 0.17f), Dpi(56), Dpi(130));
+        var half = (w - middle) / 2;
 
-        if (_compact)
-        {
-            // Fixed sizes rather than shares of the height: one line of 18pt
-            // names, buttons still comfortable to click, and the score takes
-            // what is left - about half what it gets at full size.
-            pad = Dpi(8);
-            buttonHeight = Dpi(42);
-            buttonTop = h - pad - buttonHeight;
-            nameHeight = (int)(CompactNamePixels * 1.5f);
-            numberTop = pad + nameHeight;
-            raceHeight = Dpi(14);
-            numberHeight = buttonTop - numberTop - pad / 2 - raceHeight;
-            clockHeight = Dpi(20);
-            gameHeight = Dpi(12);
-        }
-        else
-        {
-            pad = (int)(h * 0.05);
+        DrawHeader(g, isHome: true, new Rectangle(pad, pad, half - pad, strip));
+        DrawHeader(g, isHome: false, new Rectangle(w - half, pad, half - pad, strip));
 
-            // The buttons only have to be easy to tap on a laptop touchscreen, not
-            // readable from across the room.
-            buttonHeight = Math.Clamp((int)(h * 0.20), 54, 84);
-            buttonTop = h - pad - buttonHeight;
+        DrawClock(g, new Rectangle(half, pad, middle, (int)(strip * 0.6f)));
+        DrawGameClock(g, new Rectangle(half, pad + (int)(strip * 0.6f), middle, (int)(strip * 0.4f)));
 
-            nameHeight = (int)(h * 0.26);
-            numberTop = pad + nameHeight;
-            numberHeight = buttonTop - numberTop - pad / 2;
+        var top = pad * 2 + strip;
+        var height = h - top - pad;
+        var minus = Math.Min(Math.Clamp((int)(height * 0.18f), Dpi(32), Dpi(52)), (int)(height * 0.35f));
+        var plus = height - minus - pad;
+        var width = (w - pad * 3) / 2;
 
-            // A line of its own under each score for the race. Taken out of the
-            // number's share rather than the buttons', which have to stay big
-            // enough to tap on a laptop touchscreen.
-            raceHeight = Math.Clamp((int)(numberHeight * 0.14f), 13, 30);
-            numberHeight -= raceHeight;
+        _homePlus = new Rectangle(pad, top, width, plus);
+        _awayPlus = new Rectangle(_homePlus.Right + pad, top, width, plus);
+        _homeMinus = new Rectangle(_homePlus.Left + width / 4, _homePlus.Bottom + pad, width / 2, minus);
+        _awayMinus = new Rectangle(_awayPlus.Left + width / 4, _awayPlus.Bottom + pad, width / 2, minus);
 
-            clockHeight = Math.Clamp((int)(h * 0.07), 14, 34);
-            gameHeight = Math.Clamp((int)(h * 0.04), 10, 20);
-        }
+        DrawButton(g, _homeMinus, "−");
+        // The centre button covers most of each plus sign, so they go rather
+        // than stick out from behind it.
+        var sign = _actionText.Length > 0 ? string.Empty : "+";
+        DrawButton(g, _homePlus, sign);
+        DrawButton(g, _awayPlus, sign);
+        DrawButton(g, _awayMinus, "−");
 
-        DrawSide(g, isHome: true,
-            column: new Rectangle(pad, pad, columnWidth - pad * 2, nameHeight),
-            number: new Rectangle(pad, numberTop, columnWidth - pad * 2, numberHeight),
-            race: new Rectangle(pad, numberTop + numberHeight, columnWidth - pad * 2, raceHeight),
-            buttons: new Rectangle(pad, buttonTop, columnWidth - pad * 2, buttonHeight));
-
-        DrawSide(g, isHome: false,
-            column: new Rectangle(w - columnWidth + pad, pad, columnWidth - pad * 2, nameHeight),
-            number: new Rectangle(w - columnWidth + pad, numberTop, columnWidth - pad * 2, numberHeight),
-            race: new Rectangle(w - columnWidth + pad, numberTop + numberHeight, columnWidth - pad * 2, raceHeight),
-            buttons: new Rectangle(w - columnWidth + pad, buttonTop, columnWidth - pad * 2, buttonHeight));
-
-        // The match clock heads the middle column, the game clock smaller
-        // under it. Their rows are kept whether or not the clocks are running,
-        // so the bars do not jump when one starts.
-        DrawClock(g, new Rectangle(columnWidth, pad, barArea, clockHeight));
-        DrawGameClock(g, new Rectangle(columnWidth, pad + clockHeight, barArea, gameHeight));
-
-        // Two narrow bars down the middle, running the rest of the height.
-        var barGap = Math.Max(4, (int)(w * 0.014));
-        var barWidth = (barArea - barGap) / 2;
-        var barTop = pad + clockHeight + gameHeight + barGap;
-        var barHeight = h - pad - barTop;
-
-        DrawBar(g, new Rectangle(columnWidth, barTop, barWidth, barHeight),
-                _state.HomeScore, _state.HomeTarget, _state.HomeWon, _state.HomeOnHill);
-
-        DrawBar(g, new Rectangle(columnWidth + barWidth + barGap, barTop, barWidth, barHeight),
-                _state.AwayScore, _state.AwayTarget, _state.AwayWon, _state.AwayOnHill);
-
-        // Drawn last so it sits over the bars it has to overlap.
-        DrawAction(g, w, h);
+        var actionWidth = (int)(w * 0.36f);
+        var actionHeight = Math.Clamp((int)(plus * 0.5f), Dpi(40), Dpi(130));
+        DrawAction(g, new Rectangle((w - actionWidth) / 2, top + (plus - actionHeight) / 2, actionWidth, actionHeight));
         DrawNotice(g, w, h);
+    }
+
+    /// <summary>One side of the pad's strip: the names on the outside, the score and its race by the middle.</summary>
+    private void DrawHeader(Graphics g, bool isHome, Rectangle area)
+    {
+        var names = isHome ? _state.HomeNames : _state.AwayNames;
+        var score = (isHome ? _state.HomeScore : _state.AwayScore).ToString();
+        var target = isHome ? _state.HomeTarget : _state.AwayTarget;
+        var shade = Shade(isHome ? _state.HomeWon : _state.AwayWon, isHome ? _state.HomeOnHill : _state.AwayOnHill);
+        if (names.Length == 0) return;
+
+        using var scoreFont = new Font(FontFamily.GenericSansSerif, area.Height * 0.80f, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var raceFont = new Font(FontFamily.GenericSansSerif, area.Height * 0.36f, FontStyle.Bold, GraphicsUnit.Pixel);
+        var race = $"/{target}";
+        var scoreSize = g.MeasureString(score, scoreFont);
+        var raceSize = g.MeasureString(race, raceFont);
+        var tally = scoreSize.Width + raceSize.Width * 0.7f;
+        var left = isHome ? area.Right - tally : area.Left;
+
+        using (var ink = new SolidBrush(shade))
+        {
+            g.DrawString(score, scoreFont, ink, left, area.Top + (area.Height - scoreSize.Height) / 2f);
+        }
+
+        using (var muted = new SolidBrush(Hint))
+        {
+            g.DrawString(race, raceFont, muted, left + scoreSize.Width - raceSize.Width * 0.3f, area.Bottom - raceSize.Height * 1.05f);
+        }
+
+        // Room is kept for the break dot whether or not it is showing, so the
+        // names do not shift when the break moves.
+        var dot = area.Height * 0.26f;
+        var room = dot * 1.4f;
+        var box = new RectangleF(
+            isHome ? area.Left + room : area.Left + tally, area.Top, area.Width - tally - room, area.Height);
+        if (box.Width < 20) return;
+
+        using var block = NameLayout.Fit(g, names, " & ", area.Height * 0.52f, 9f, box.Size, FontStyle.Bold);
+        NameLayout.Draw(g, block, box, isHome ? NameAlign.Left : NameAlign.Right, Paper);
+
+        if (_state.Breaking != (isHome ? Side.Home : Side.Away)) return;
+
+        using var gold = new SolidBrush(Won);
+        g.FillEllipse(gold, isHome ? area.Left : area.Right - dot, area.Top + (area.Height - dot) / 2f, dot, dot);
     }
 
     /// <summary>The match clock, as big as the middle column allows, in the race's grey.</summary>
@@ -352,7 +329,7 @@ public sealed class ScoringPanel : Control
             ? (h - box.Height) / 2f
             : _action.Top - box.Height - _action.Height * 0.4f;
 
-        using var path = RoundedRect(box, box.Height * 0.3f);
+        using var path = Shapes.RoundedRect(box, box.Height * 0.3f);
         using var face = new SolidBrush(NoticeFace);
         g.FillPath(face, path);
 
@@ -362,130 +339,11 @@ public sealed class ScoringPanel : Control
             new RectangleF(box.Left + padX, box.Top + padY, box.Width - padX * 2, text.Height + 2), centred);
     }
 
-    private void DrawSide(Graphics g, bool isHome, Rectangle column, Rectangle number, Rectangle race, Rectangle buttons)
-    {
-        var names = isHome ? _state.HomeNames : _state.AwayNames;
-        var breaking = _state.Breaking == (isHome ? Side.Home : Side.Away);
-        var score = isHome ? _state.HomeScore : _state.AwayScore;
-        var target = isHome ? _state.HomeTarget : _state.AwayTarget;
-        var won = isHome ? _state.HomeWon : _state.AwayWon;
-        var onHill = isHome ? _state.HomeOnHill : _state.AwayOnHill;
-
-        DrawNames(g, column, names, breaking, isHome, _compact ? CompactNamePixels : null);
-        DrawBigNumber(g, number, score, Shade(won, onHill));
-        DrawRace(g, race, target);
-
-        var gap = (int)(buttons.Width * 0.05);
-        var buttonWidth = (buttons.Width - gap) / 2;
-        var minus = new Rectangle(buttons.Left, buttons.Top, buttonWidth, buttons.Height);
-        var plus = new Rectangle(buttons.Left + buttonWidth + gap, buttons.Top, buttonWidth, buttons.Height);
-
-        if (isHome)
-        {
-            _homeMinus = minus;
-            _homePlus = plus;
-        }
-        else
-        {
-            _awayMinus = minus;
-            _awayPlus = plus;
-        }
-
-        var key = isHome ? "←" : "→";
-        DrawButton(g, minus, "−", $"ALT {key}");
-        DrawButton(g, plus, "+", key);
-    }
-
-    /// <summary>
-    /// The side's names. Stacked and as big as the area allows at full size;
-    /// in small mode at a fixed size, sharing a line where they fit.
-    /// </summary>
-    private static void DrawNames(Graphics g, Rectangle area, string[] names, bool breaking, bool isHome, float? fixedSize)
-    {
-        if (names.Length == 0) return;
-
-        // A rack marker's worth of room is kept on the outer edge whether or
-        // not the dot is showing, so names do not shift when the break moves.
-        var dot = (int)Math.Min(area.Width * 0.06f, area.Height * 0.30f);
-        var reserved = dot + dot / 2;
-
-        var text = new RectangleF(
-            isHome ? area.Left + reserved : area.Left,
-            area.Top,
-            area.Width - reserved,
-            area.Height);
-
-        using var block = NameLayout.Fit(g, names, separator: fixedSize is null ? null : " & ",
-            maxSize: fixedSize ?? area.Height * 0.46f, minSize: 11f,
-            box: text.Size, style: FontStyle.Bold);
-
-        NameLayout.Draw(g, block, text, isHome ? NameAlign.Left : NameAlign.Right, Paper, NameVAlign.Top);
-
-        if (!breaking) return;
-
-        using var gold = new SolidBrush(Won);
-        var firstLine = area.Top + block.LineHeight / 2f;
-        var x = isHome ? area.Left : area.Right - dot;
-        g.FillEllipse(gold, x, firstLine - dot / 2f, dot, dot);
-    }
-
-    /// <summary>
-    /// The score, filling its half and centred in it. Built as an outline and
-    /// filled rather than drawn as text: at this size a glyph rasterised to a
-    /// fixed font size shows its pixel grid, whereas a scaled path stays smooth
-    /// however big it gets.
-    /// </summary>
-    private static void DrawBigNumber(Graphics g, Rectangle area, int score, Color colour)
-    {
-        if (area.Height < 20 || area.Width < 20) return;
-
-        using var path = new GraphicsPath();
-        path.AddString(score.ToString(), FontFamily.GenericSansSerif, (int)FontStyle.Bold,
-            100f, new PointF(0, 0), StringFormat.GenericTypographic);
-
-        var bounds = path.GetBounds();
-        if (bounds.Width <= 0 || bounds.Height <= 0) return;
-
-        var scale = Math.Min(area.Width / bounds.Width, area.Height / bounds.Height);
-
-        using var matrix = new Matrix();
-        matrix.Translate(
-            area.Left + (area.Width - bounds.Width * scale) / 2f,
-            area.Top + (area.Height - bounds.Height * scale) / 2f);
-        matrix.Scale(scale, scale);
-        matrix.Translate(-bounds.Left, -bounds.Top);
-        path.Transform(matrix);
-
-        using var brush = new SolidBrush(colour);
-        g.FillPath(brush, path);
-    }
-
-    /// <summary>
-    /// The race, under the score. Small and muted on purpose: the bar already
-    /// says how far along a side is, this says what it is chasing. It is drawn
-    /// per side rather than once, because on a handicap the two sides are
-    /// chasing different numbers and one figure could only be right for both
-    /// by luck.
-    /// </summary>
-    private static void DrawRace(Graphics g, Rectangle area, int target)
-    {
-        if (target < 1 || area.Height < 10 || area.Width < 40) return;
-
-        var text = $"RACE TO {target}";
-        using var font = new Font(FontFamily.GenericSansSerif, area.Height * 0.74f, FontStyle.Bold, GraphicsUnit.Pixel);
-
-        var size = g.MeasureString(text, font);
-        using var brush = new SolidBrush(Hint);
-        g.DrawString(text, font, brush,
-            area.Left + (area.Width - size.Width) / 2f,
-            area.Top + (area.Height - size.Height) / 2f);
-    }
-
     /// <summary>
     /// The one button that matters before a match and once it is over, put
     /// where the eye already is - between the two scores.
     /// </summary>
-    private void DrawAction(Graphics g, int w, int h)
+    private void DrawAction(Graphics g, Rectangle area)
     {
         if (_actionText.Length == 0)
         {
@@ -493,21 +351,19 @@ public sealed class ScoringPanel : Control
             return;
         }
 
-        var width = Math.Min((int)(w * 0.30f), 300);
-        var height = _compact ? Dpi(34) : Math.Clamp((int)(h * 0.16f), 46, 74);
-        _action = new Rectangle((w - width) / 2, (h - height) / 2, width, height);
+        _action = area;
+        var height = Math.Min(area.Height, (int)(area.Width * 0.42f));
 
-        // A gap punched out of the background first: by the time this shows,
-        // the winning bar behind it is gold too, and without the gap the two
-        // merge into one shape.
+        // A gap punched out of the background first, so it stands clear of the
+        // plus buttons it sits over.
         var halo = Rectangle.Inflate(_action, (int)(height * 0.16f), (int)(height * 0.16f));
-        using (var gap = RoundedRect(halo, height * 0.30f))
+        using (var gap = Shapes.RoundedRect(halo, height * 0.30f))
         using (var background = new SolidBrush(Ink))
         {
             g.FillPath(background, gap);
         }
 
-        using var path = RoundedRect(_action, height * 0.22f);
+        using var path = Shapes.RoundedRect(_action, height * 0.22f);
         using var face = new SolidBrush(_hot == _action ? ActionHover : Won);
         g.FillPath(face, path);
 
@@ -517,29 +373,6 @@ public sealed class ScoringPanel : Control
         g.DrawString(_actionText, font, ink,
             _action.Left + (_action.Width - size.Width) / 2f,
             _action.Top + (_action.Height - size.Height) / 2f);
-    }
-
-    /// <summary>
-    /// One box per rack in this side's race, filling from the bottom up.
-    /// </summary>
-    private static void DrawBar(Graphics g, Rectangle area, int score, int target, bool won, bool onHill)
-    {
-        if (target < 1) return;
-
-        var gap = Math.Max(3, area.Height / (target * 14));
-        var boxHeight = (area.Height - gap * (target - 1)) / (float)target;
-        var radius = Math.Min(boxHeight, area.Width) * 0.22f;
-        var filled = Shade(won, onHill);
-
-        for (var i = 0; i < target; i++)
-        {
-            var top = area.Bottom - (i + 1) * boxHeight - i * gap;
-            var box = new RectangleF(area.Left, top, area.Width, boxHeight);
-
-            using var path = RoundedRect(box, radius);
-            using var brush = new SolidBrush(i < score ? filled : Unwon);
-            g.FillPath(brush, path);
-        }
     }
 
     // The button that has just been pressed, shown as updating for the half
@@ -574,43 +407,24 @@ public sealed class ScoringPanel : Control
             ? delta < 0 ? _homeMinus : _homePlus
             : delta < 0 ? _awayMinus : _awayPlus;
 
-    private void DrawButton(Graphics g, Rectangle area, string glyph, string shortcut)
+    private void DrawButton(Graphics g, Rectangle area, string glyph)
     {
         var hot = _hot == area;
         var updating = _updating is { } press && ButtonFor(press.Side, press.Delta) == area;
-        using var path = RoundedRect(area, Math.Min(area.Height, area.Width) * 0.18f);
+        using var path = Shapes.RoundedRect(area, Math.Min(area.Height, area.Width) * 0.18f);
         using var face = new SolidBrush(updating ? Hint : _locked ? LockedFace : hot ? ButtonHover : ButtonFace);
         g.FillPath(face, path);
 
         // Dots in place of the sign while it updates.
         if (updating) glyph = "•••";
 
-        using var glyphFont = new Font(FontFamily.GenericSansSerif, area.Height * 0.46f, FontStyle.Bold, GraphicsUnit.Pixel);
+        var glyphHeight = Math.Min(area.Height * 0.7f, area.Width * (updating ? 0.35f : 0.6f));
+        using var glyphFont = new Font(FontFamily.GenericSansSerif, glyphHeight, FontStyle.Bold, GraphicsUnit.Pixel);
         var glyphSize = g.MeasureString(glyph, glyphFont);
         using var ink = new SolidBrush(updating ? Ink : _locked ? LockedInk : Paper);
         g.DrawString(glyph, glyphFont, ink,
             area.Left + (area.Width - glyphSize.Width) / 2f,
-            area.Top + area.Height * 0.10f);
-
-        // The keyboard shortcut, small, under the glyph.
-        using var hintFont = new Font(FontFamily.GenericSansSerif, area.Height * 0.19f, FontStyle.Bold, GraphicsUnit.Pixel);
-        var hintSize = g.MeasureString(shortcut, hintFont);
-        using var muted = new SolidBrush(Hint);
-        g.DrawString(shortcut, hintFont, muted,
-            area.Left + (area.Width - hintSize.Width) / 2f,
-            area.Bottom - hintSize.Height - area.Height * 0.06f);
-    }
-
-    private static GraphicsPath RoundedRect(RectangleF r, float radius)
-    {
-        var d = Math.Max(1f, radius * 2);
-        var path = new GraphicsPath();
-        path.AddArc(r.Left, r.Top, d, d, 180, 90);
-        path.AddArc(r.Right - d, r.Top, d, d, 270, 90);
-        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        path.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
+            area.Top + (area.Height - glyphSize.Height) / 2f);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -634,7 +448,7 @@ public sealed class ScoringPanel : Control
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left) return;
 
-        // Checked first: it overlaps the bars and nothing else is under it.
+        // Checked first: it sits over the plus buttons.
         if (!_action.IsEmpty && _action.Contains(e.Location)) ActionClicked?.Invoke(this, EventArgs.Empty);
 
         // The plus and minus wait out the half second after a press.

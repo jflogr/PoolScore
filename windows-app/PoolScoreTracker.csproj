@@ -46,6 +46,9 @@
 
     <!-- the read-only page phones get, served by Kestrel -->
     <EmbeddedResource Include="Server\phone.html" LogicalName="web/phone.html" />
+
+    <!-- the views OBS shows as browser sources -->
+    <EmbeddedResource Include="Server\obs.html" LogicalName="web/obs.html" />
   </ItemGroup>
 
 </Project>

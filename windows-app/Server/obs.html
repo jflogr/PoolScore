@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pool Score - OBS views</title>
+<style>
+  /* One page, four views, picked by the address: /obs/score, /obs/corner,
+     /obs/standings and /obs/schedule. Plain /obs lists them.
+
+     Every view is laid out in rem and the script sizes the rem to the browser
+     source, so whatever width and height OBS is given, the view fills it. */
+  :root {
+    /* A dark tint the picture shows through. The block darkens it further. */
+    --ink: rgba(16, 16, 16, .76);
+    --block: rgba(0, 0, 0, .36);
+    --paper: #ffffff;
+    --muted: #c0c0c0;
+    --empty: rgba(255, 255, 255, .2);
+    --hill: #d9a441;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  html, body { background: transparent; overflow: hidden; }
+  body {
+    color: var(--paper);
+    font-family: "Segoe UI", system-ui, sans-serif;
+    font-weight: 700;
+    line-height: 1.2;
+    text-shadow: 0 .05rem .2rem rgba(0, 0, 0, .55);
+  }
+  #card { margin: 0 auto; overflow: hidden; background: var(--ink); }
+  .lit { color: var(--hill); }
+  .dot { flex: none; width: .7rem; height: .7rem; border-radius: 50%; background: var(--hill); visibility: hidden; }
+  .dot.on { visibility: visible; }
+  .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-transform: uppercase; }
+  .message { display: grid; place-items: center; letter-spacing: .06em; white-space: nowrap; }
+
+  /* score: the line across the top or bottom of the picture.
+     The scores stay in the middle and the background reaches out only as far
+     as the names do; the rest of the source is transparent. */
+  .score #card { width: 80rem; height: 6rem; background: none; }
+  .line { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); height: 100%; }
+  .side { display: flex; align-items: center; gap: .7rem; min-width: 0; max-width: 100%; padding: 0 1rem; }
+  .side.home { justify-self: end; text-align: right; }
+  .side.away { justify-self: start; }
+  .middle { display: flex; align-items: center; }
+  .plate { position: absolute; z-index: -1; top: 0; bottom: 0; border-radius: 1.2rem; background: var(--ink); }
+  .side .name { max-width: 19rem; font-size: 2.2rem; }
+  .side .name.two { font-size: 2rem; line-height: 1.16; white-space: pre; }
+  .block { display: flex; align-items: center; gap: .8rem; height: 5rem; padding: 0 1rem; border-radius: .8rem; background: var(--block); }
+  .number { min-width: 3.2rem; text-align: center; font-size: 3.3rem; line-height: 1; font-variant-numeric: tabular-nums; }
+  .race { color: var(--muted); font-size: 1.3rem; }
+  .bar { display: flex; gap: .2rem; width: 5rem; height: .9rem; }
+  .bar i { flex: 1; border-radius: .2rem; background: var(--empty); }
+  .bar i.won { background: var(--paper); }
+  .bar.lit i.won { background: var(--hill); }
+  .score .message { width: max-content; height: 100%; margin: 0 auto; padding: 0 2.5rem; border-radius: 1.2rem; background: var(--ink); font-size: 1.9rem; }
+
+  /* corner: two names, two scores */
+  .corner #card { width: 24rem; margin: 0; border-radius: .7rem; }
+  .corner .row { display: flex; align-items: center; gap: .6rem; height: 3.4rem; padding-left: .8rem; }
+  .corner .row + .row { border-top: .1rem solid var(--block); }
+  .corner .name { flex: 1; font-size: 1.5rem; }
+  .corner .number { align-self: stretch; display: grid; place-items: center; min-width: 4rem; font-size: 2.2rem; background: var(--block); }
+  .corner .foot { padding: .25rem .8rem; background: var(--block); color: var(--muted); font-size: .9rem; letter-spacing: .06em; }
+  .corner .message { height: 6.9rem; font-size: 1.5rem; }
+
+  /* standings and schedule: tables for between matches */
+  .standings #card { width: 40rem; border-radius: 1rem; }
+  .schedule #card { width: 50rem; border-radius: 1rem; }
+  h1 { padding: .8rem 1.2rem; background: var(--block); font-size: 1.5rem; }
+  h1 small { display: block; color: var(--muted); font-size: .95rem; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th { padding: .5rem .6rem; color: var(--muted); font-size: .9rem; text-align: center; }
+  td { padding: .5rem .6rem; border-top: .06rem solid var(--empty); font-size: 1.25rem; text-align: center; font-variant-numeric: tabular-nums; }
+  .schedule td { padding: .32rem .6rem; font-size: 1.1rem; }
+  th.text, td.text { overflow: hidden; text-align: left; white-space: nowrap; text-overflow: ellipsis; }
+  th.right, td.right { text-align: right; }
+  th:first-child, td:first-child { padding-left: 1.2rem; }
+  th:last-child, td:last-child { padding-right: 1.2rem; }
+  tr.current td { background: var(--block); color: var(--hill); }
+  tr.waiting td { color: var(--muted); }
+
+  /* the list at /obs, for a person rather than for OBS */
+  .index { overflow: auto; background: #f5f7fa; color: #2b3846; font-weight: 400; text-shadow: none; }
+  .index main { max-width: 46rem; margin: 0 auto; padding: 2rem 1rem; }
+  .index h2 { margin-bottom: .5rem; }
+  .index p { margin-bottom: 1rem; }
+  .index li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .8rem 0; border-top: 1px solid #d5dde6; list-style: none; }
+  .index li div { flex: 1; min-width: 16rem; }
+  .index code { font-size: 1rem; }
+  .index button { padding: .5rem 1rem; font: inherit; }
+</style>
+</head>
+<body>
+<div id="card" hidden></div>
+<script>
+"use strict";
+
+// width: how many rem across the view is laid out. size: what to give OBS.
+const VIEWS = {
+  score: { width: 80, size: [1280, 96], about: "The score line, for the top or bottom of the picture" },
+  corner: { width: 24, size: [384, 135], about: "A small score box for a corner" },
+  standings: { width: 40, size: [800, 400], about: "Round robin standings (empty in singles and doubles)" },
+  schedule: { width: 50, size: [1000, 750], about: "Round robin pairings and scores (empty in singles and doubles)" }
+};
+
+// The page asks for the score rather than holding a connection open. A browser
+// allows only about six open streams to one address, and OBS may share that
+// between all its sources; short requests never run into it.
+const POLL_MS = 500;
+
+// With the app closed the score on screen is no longer the score, so after
+// this long without an answer the view disappears until the app is back.
+const GONE_MS = 10000;
+
+const name = location.pathname.split("/").filter(Boolean)[1] || "";
+const view = Object.hasOwn(VIEWS, name) ? VIEWS[name] : null;
+const card = document.querySelector("#card");
+
+let state = null;
+let lastText = "";
+let lastHeard = 0;
+let asking = false;
+
+if (view) {
+  document.body.className = name;
+  window.addEventListener("resize", fit);
+  setInterval(ask, POLL_MS);
+  ask();
+} else {
+  showIndex();
+}
+
+async function ask() {
+  if (asking) return;
+  asking = true;
+  try {
+    const response = await fetch("/api/state", { cache: "no-store", signal: AbortSignal.timeout(3000) });
+    if (!response.ok) throw new Error(String(response.status));
+    const text = await response.text();
+    if (text !== lastText) {
+      state = JSON.parse(text);
+      lastText = text;
+      draw();
+    }
+    lastHeard = Date.now();
+    if (card.hidden) {
+      card.hidden = false;
+      fit();
+    }
+  } catch {
+    if (Date.now() - lastHeard > GONE_MS) card.hidden = true;
+  } finally {
+    asking = false;
+  }
+}
+
+/* ------------------------------ drawing ------------------------------ */
+
+// Names come from whoever typed them, so they only ever go in as text.
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children.map((child) => (child instanceof Node ? child : String(child))));
+  return node;
+}
+
+function draw() {
+  card.replaceChildren(...{ score: drawScore, corner: drawCorner, standings: drawStandings, schedule: drawSchedule }[name]());
+  fit();
+}
+
+// What to say instead of a score, or null when there is one to show.
+function message() {
+  if (state.mode === "-" || state.editing) return "WAITING FOR MATCH";
+  if (!state.score.home.length) return "ALL MATCHES PLAYED";
+  return null;
+}
+
+function sideOf(which) {
+  const s = state.score;
+  const home = which === "home";
+  const score = home ? s.homeScore : s.awayScore;
+  const target = home ? s.homeTarget : s.awayTarget;
+  return {
+    which,
+    players: home ? s.home : s.away,
+    names: (home ? s.home : s.away).join(" | "),
+    score,
+    target,
+    lit: score >= target - 1 && score > 0, // on the hill, or won
+    breaking: s.breaking === which
+  };
+}
+
+function number(side) {
+  return el("span", `number${side.lit ? " lit" : ""}`, side.score);
+}
+
+function dot(side) {
+  return el("span", `dot${side.breaking ? " on" : ""}`);
+}
+
+function bar(side) {
+  const node = el("span", `bar${side.lit ? " lit" : ""}`);
+  for (let i = 0; i < side.target; i += 1) node.append(el("i", i < side.score ? "won" : ""));
+  return node;
+}
+
+function drawScore() {
+  const note = message();
+  if (note) return [el("div", "message", note)];
+
+  const home = sideOf("home");
+  const away = sideOf("away");
+  const race = home.target === away.target ? `(${home.target})` : `(${home.target}/${away.target})`;
+
+  const nameOf = (side) => {
+    const node = el("span", "name", side.names);
+    node.players = side.players;
+    return node;
+  };
+
+  return [el("div", "line",
+    el("div", "plate"),
+    el("div", "side home", nameOf(home), dot(home)),
+    el("div", "middle", el("div", "block", bar(home), number(home), el("span", "race", race), number(away), bar(away))),
+    el("div", "side away", dot(away), nameOf(away)))];
+}
+
+function drawCorner() {
+  const note = message();
+  if (note) return [el("div", "message", note)];
+
+  const home = sideOf("home");
+  const away = sideOf("away");
+  const race = home.target === away.target ? `RACE TO ${home.target}` : `RACE TO ${home.target} / ${away.target}`;
+  const row = (side) => el("div", "row", el("span", "name", side.names), dot(side), number(side));
+
+  return [row(home), row(away), el("div", "foot", race)];
+}
+
+function heading(title) {
+  return el("h1", "", title, el("small", "", state.heading));
+}
+
+// columns: [heading, class, width in rem, or 0 for a share of the rest]
+function table(columns, rows) {
+  const group = el("colgroup", "");
+  const head = el("tr", "");
+  for (const [title, className, width] of columns) {
+    const col = el("col", "");
+    if (width) col.style.width = `${width}rem`;
+    group.append(col);
+    head.append(el("th", className, title));
+  }
+
+  const body = el("tbody", "");
+  for (const { className, cells } of rows) {
+    const tr = el("tr", className);
+    cells.forEach((cell, i) => {
+      tr.append(el("td", columns[i][1], cell));
+    });
+    body.append(tr);
+  }
+  return el("table", "", group, el("thead", "", head), body);
+}
+
+// Standings and schedule are about a round robin. Outside one there is nothing
+// planned to show, and on a stream nothing is better than a note saying so.
+function drawStandings() {
+  if (!state.upcoming.length) return [];
+
+  const columns = [["Player", "text", 0], ["Wins", "", 6], ["Games", "", 6], ["Possible", "", 7]];
+  return [heading("Standings"), table(columns, state.leaders.map((row) => ({
+    className: "",
+    cells: [row.name, `${row.wins}/${row.played}`, `${row.racksWon}-${row.racksLost}`, row.possible ?? ""]
+  })))];
+}
+
+function drawSchedule() {
+  if (!state.upcoming.length) return [];
+
+  const columns = [["Match", "", 5], ["Home", "text right", 0], ["Score", "", 6], ["Away", "text", 0]];
+  return [heading("Matches"), table(columns, state.upcoming.map((match) => ({
+    className: match.status,
+    cells: [match.set, match.home, match.score ?? "v", match.away]
+  })))];
+}
+
+/* ------------------------------- sizing ------------------------------- */
+
+// As wide as the source, unless that would run off the bottom of it.
+function fit() {
+  if (card.hidden || !innerWidth || !innerHeight) return;
+  const root = document.documentElement.style;
+  const wide = innerWidth / view.width;
+
+  root.fontSize = `${wide}px`;
+  const tall = card.getBoundingClientRect().height;
+  if (tall > innerHeight) root.fontSize = `${wide * (innerHeight / tall)}px`;
+
+  if (name === "score") splitNames(root);
+  fitNames();
+  placePlate();
+}
+
+// Rem a side's names may take on one line before they go on two.
+const ONE_LINE = 16;
+
+// Long names go on two lines at nearly full size, rather than on one line that
+// is tiny or runs across the picture: a player to a line, or one long name
+// broken near its middle. Both sides do it together, so they match.
+function splitNames(root) {
+  const names = [...card.querySelectorAll(".side .name")];
+  for (const node of names) {
+    node.classList.remove("two");
+    node.style.fontSize = "";
+    node.textContent = node.players.join(" | ");
+  }
+
+  const limit = parseFloat(root.fontSize) * ONE_LINE;
+  if (!names.some((node) => node.scrollWidth > limit)) return;
+
+  for (const node of names) {
+    const lines = node.players.length > 1 ? node.players : halves(node.players[0], node.scrollWidth > limit);
+    if (lines.length < 2) continue;
+    node.classList.add("two");
+    node.textContent = lines.join("\n");
+  }
+}
+
+function halves(text, long) {
+  const words = text.trim().split(/\s+/);
+  if (!long || words.length < 2) return [text];
+  const splits = words.slice(1).map((_, i) => [words.slice(0, i + 1).join(" "), words.slice(i + 1).join(" ")]);
+  const longest = (pair) => Math.max(pair[0].length, pair[1].length);
+  return splits.reduce((best, pair) => (longest(pair) < longest(best) ? pair : best));
+}
+
+// One background behind both sides and the scores. It is see-through, so it
+// has to be a single piece: where two met there would be a line.
+function placePlate() {
+  const plate = card.querySelector(".plate");
+  if (!plate) return;
+  const line = plate.parentNode.getBoundingClientRect();
+  plate.style.left = `${card.querySelector(".side.home").getBoundingClientRect().left - line.left}px`;
+  plate.style.right = `${line.right - card.querySelector(".side.away").getBoundingClientRect().right}px`;
+}
+
+// Both sides shrink together, so one long name does not leave them lopsided.
+function fitNames() {
+  const names = [...card.querySelectorAll(".name")];
+  for (const node of names) node.style.fontSize = "";
+  const tightest = Math.min(1, ...names.map((node) => node.clientWidth / node.scrollWidth));
+  if (tightest >= 1) return;
+
+  for (const node of names) {
+    const size = parseFloat(getComputedStyle(node).fontSize);
+    node.style.fontSize = `${size * Math.max(tightest * 0.98, 0.45)}px`;
+  }
+}
+
+/* -------------------------------- index -------------------------------- */
+
+function showIndex() {
+  document.body.className = "index";
+  const list = el("ul", "");
+  for (const [key, item] of Object.entries(VIEWS)) {
+    const url = `${location.origin}/obs/${key}`;
+    const link = el("a", "", el("code", "", url));
+    link.href = url;
+    const copy = el("button", "", "Copy");
+    copy.type = "button";
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        copy.textContent = "Copied";
+      } catch {
+        copy.textContent = "Copy failed";
+      }
+      setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+    });
+    list.append(el("li", "", el("div", "", link, el("br", ""), item.about), `${item.size[0]} x ${item.size[1]}`, copy));
+  }
+
+  document.body.append(el("main", "",
+    el("h2", "", "Pool Score views for OBS"),
+    el("p", "", "In OBS add a Browser source, paste an address below as its URL, and give it the width and height shown."),
+    list));
+}
+</script>
+</body>
+</html>
