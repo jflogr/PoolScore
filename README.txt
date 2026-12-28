@@ -328,18 +328,19 @@ STREAMING
 WINDOWS APP - browser sources
 - With the app open, add a Browser source in OBS and give it one of these as
   its URL, with the width and height beside it:
-    http://localhost:4174/obs/score       1280 x 96    the score line
+    http://localhost:4174/obs/score       1280 x 140   the banner
     http://localhost:4174/obs/corner       384 x 135   a small score box
     http://localhost:4174/obs/standings    800 x 400   round robin standings
     http://localhost:4174/obs/schedule    1000 x 750   round robin pairings
   The last two show nothing at all in singles and doubles.
   http://localhost:4174/obs lists them with a button to copy each one.
-- Each view fills whatever width it is given, so for a bigger or smaller one
-  change the source's width and height rather than stretching it. Everything
+- For a bigger or smaller view change the source's width and height rather
+  than stretching it. The banner goes by the height, the others by the width. Everything
   around the view is transparent, and the views themselves are a dark tint the
-  picture shows through. The score line is only as wide as the names need,
-  with the scores always in the middle; long names go on two lines, a player
-  to each.
+  picture shows through. The banner has a row for each side: the break dot, the
+  names with the race beside them, a pill per rack underneath, and the score.
+  It is only as wide as the names need and stays centred in the source, so the
+  source never has to change; names too long even for that shrink to fit.
 - After updating Pool Score, use Refresh in each source's properties: OBS
   keeps the page it already has.
 - "Browser sources for OBS", over the window tiles, opens that list.
@@ -352,9 +353,8 @@ WINDOWS APP - browser sources
   phone code in place of localhost:4174.
 
 WINDOWS APP - the banner window
-- For a stream, use the /obs/score browser source above: it looks the same and
-  its transparency always works. The Banner tile is for having it on a
-  desktop.
+- For a stream, use the /obs/score browser source above, whose transparency
+  always works. The Banner tile is a one-line score for having on a desktop.
 - It is still called "[PoolScore.exe]: Pool Score Banner" for an OBS Window
   Capture set up with an older version, but it is a transparent window now, so
   whether the background comes through depends on the capture method.

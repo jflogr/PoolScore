@@ -34,28 +34,29 @@
   .dot { flex: none; width: .7rem; height: .7rem; border-radius: 50%; background: var(--hill); visibility: hidden; }
   .dot.on { visibility: visible; }
   .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-transform: uppercase; }
+  /* The font leaves more room over a digit than under it; this evens it out. */
+  .number { padding-bottom: .07em; }
   .message { display: grid; place-items: center; letter-spacing: .06em; white-space: nowrap; }
 
-  /* score: the line across the top or bottom of the picture.
-     The scores stay in the middle and the background reaches out only as far
-     as the names do; the rest of the source is transparent. */
-  .score #card { width: 80rem; height: 6rem; background: none; }
-  .line { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); height: 100%; }
-  .side { display: flex; align-items: center; gap: .7rem; min-width: 0; max-width: 100%; padding: 0 1rem; }
-  .side.home { justify-self: end; text-align: right; }
-  .side.away { justify-self: start; }
-  .middle { display: flex; align-items: center; }
-  .plate { position: absolute; z-index: -1; top: 0; bottom: 0; border-radius: 1.2rem; background: var(--ink); }
-  .side .name { max-width: 19rem; font-size: 2.2rem; }
-  .side .name.two { font-size: 2rem; line-height: 1.16; white-space: pre; }
-  .block { display: flex; align-items: center; gap: .8rem; height: 5rem; padding: 0 1rem; border-radius: .8rem; background: var(--block); }
-  .number { min-width: 3.2rem; text-align: center; font-size: 3.3rem; line-height: 1; font-variant-numeric: tabular-nums; }
-  .race { color: var(--muted); font-size: 1.3rem; }
-  .bar { display: flex; gap: .2rem; width: 5rem; height: .9rem; }
-  .bar i { flex: 1; border-radius: .2rem; background: var(--empty); }
+  /* score: a row a side - break dot, name and race over the rack pills, score.
+     As tall as the source and only as wide as the names, in the middle, so the
+     source can stay one size whoever is playing. */
+  .score #card { width: max-content; max-width: 100vw; border-radius: 1.6rem; }
+  .score .row { display: grid; grid-template-columns: auto minmax(0, 1fr) 7rem; align-items: center; column-gap: 1.2rem; height: 7rem; padding-left: 1.5rem; }
+  .score .row + .row { border-top: .1rem solid var(--empty); }
+  .score .dot { width: 1.3rem; height: 1.3rem; }
+  .score .main { min-width: 18rem; }
+  .score .title { display: flex; align-items: baseline; justify-content: space-between; gap: 1.4rem; line-height: 1.1; }
+  .score .name { font-size: 3.4rem; }
+  .race { flex: none; color: var(--muted); font-size: 2.9rem; }
+  .score .number { align-self: stretch; display: grid; place-items: center; background: var(--block); font-size: 5rem; line-height: 1; font-variant-numeric: tabular-nums; }
+  /* A pill a rack: faded until it is won, then full white, or gold on the hill.
+     The faded ones have to be plain to see, or the lit ones say nothing. */
+  .bar { display: flex; gap: .5rem; height: 1.5rem; margin-top: .4rem; }
+  .bar i { flex: 1; border-radius: .5rem; background: rgba(240, 232, 214, .4); }
   .bar i.won { background: var(--paper); }
   .bar.lit i.won { background: var(--hill); }
-  .score .message { width: max-content; height: 100%; margin: 0 auto; padding: 0 2.5rem; border-radius: 1.2rem; background: var(--ink); font-size: 1.9rem; }
+  .score .message { height: 14rem; padding: 0 5rem; font-size: 4rem; }
 
   /* corner: two names, two scores */
   .corner #card { width: 24rem; margin: 0; border-radius: .7rem; }
@@ -98,9 +99,10 @@
 <script>
 "use strict";
 
-// width: how many rem across the view is laid out. size: what to give OBS.
+// width: how many rem across the view is laid out, or height: how many down.
+// size: what to give OBS.
 const VIEWS = {
-  score: { width: 80, size: [1280, 96], about: "The score line, for the top or bottom of the picture" },
+  score: { height: 14, size: [1280, 140], about: "The banner, for the top or bottom of the picture" },
   corner: { width: 24, size: [384, 135], about: "A small score box for a corner" },
   standings: { width: 40, size: [800, 400], about: "Round robin standings (empty in singles and doubles)" },
   schedule: { width: 50, size: [1000, 750], about: "Round robin pairings and scores (empty in singles and doubles)" }
@@ -186,7 +188,6 @@ function sideOf(which) {
   const target = home ? s.homeTarget : s.awayTarget;
   return {
     which,
-    players: home ? s.home : s.away,
     names: (home ? s.home : s.away).join(" | "),
     score,
     target,
@@ -213,21 +214,15 @@ function drawScore() {
   const note = message();
   if (note) return [el("div", "message", note)];
 
-  const home = sideOf("home");
-  const away = sideOf("away");
-  const race = home.target === away.target ? `(${home.target})` : `(${home.target}/${away.target})`;
-
-  const nameOf = (side) => {
-    const node = el("span", "name", side.names);
-    node.players = side.players;
-    return node;
-  };
-
-  return [el("div", "line",
-    el("div", "plate"),
-    el("div", "side home", nameOf(home), dot(home)),
-    el("div", "middle", el("div", "block", bar(home), number(home), el("span", "race", race), number(away), bar(away))),
-    el("div", "side away", dot(away), nameOf(away)))];
+  return ["home", "away"].map((which) => {
+    const side = sideOf(which);
+    return el("div", "row",
+      dot(side),
+      el("div", "main",
+        el("div", "title", el("span", "name", side.names), el("span", "race", `(${side.target})`)),
+        bar(side)),
+      number(side));
+  });
 }
 
 function drawCorner() {
@@ -296,58 +291,22 @@ function drawSchedule() {
 function fit() {
   if (card.hidden || !innerWidth || !innerHeight) return;
   const root = document.documentElement.style;
+
+  // Laid out by its height: names that are too long for the source shrink,
+  // and nothing else does.
+  if (view.height) {
+    root.fontSize = `${Math.min(innerHeight / view.height, innerWidth / 50)}px`;
+    fitNames();
+    return;
+  }
+
   const wide = innerWidth / view.width;
 
   root.fontSize = `${wide}px`;
   const tall = card.getBoundingClientRect().height;
   if (tall > innerHeight) root.fontSize = `${wide * (innerHeight / tall)}px`;
 
-  if (name === "score") splitNames(root);
   fitNames();
-  placePlate();
-}
-
-// Rem a side's names may take on one line before they go on two.
-const ONE_LINE = 16;
-
-// Long names go on two lines at nearly full size, rather than on one line that
-// is tiny or runs across the picture: a player to a line, or one long name
-// broken near its middle. Both sides do it together, so they match.
-function splitNames(root) {
-  const names = [...card.querySelectorAll(".side .name")];
-  for (const node of names) {
-    node.classList.remove("two");
-    node.style.fontSize = "";
-    node.textContent = node.players.join(" | ");
-  }
-
-  const limit = parseFloat(root.fontSize) * ONE_LINE;
-  if (!names.some((node) => node.scrollWidth > limit)) return;
-
-  for (const node of names) {
-    const lines = node.players.length > 1 ? node.players : halves(node.players[0], node.scrollWidth > limit);
-    if (lines.length < 2) continue;
-    node.classList.add("two");
-    node.textContent = lines.join("\n");
-  }
-}
-
-function halves(text, long) {
-  const words = text.trim().split(/\s+/);
-  if (!long || words.length < 2) return [text];
-  const splits = words.slice(1).map((_, i) => [words.slice(0, i + 1).join(" "), words.slice(i + 1).join(" ")]);
-  const longest = (pair) => Math.max(pair[0].length, pair[1].length);
-  return splits.reduce((best, pair) => (longest(pair) < longest(best) ? pair : best));
-}
-
-// One background behind both sides and the scores. It is see-through, so it
-// has to be a single piece: where two met there would be a line.
-function placePlate() {
-  const plate = card.querySelector(".plate");
-  if (!plate) return;
-  const line = plate.parentNode.getBoundingClientRect();
-  plate.style.left = `${card.querySelector(".side.home").getBoundingClientRect().left - line.left}px`;
-  plate.style.right = `${line.right - card.querySelector(".side.away").getBoundingClientRect().right}px`;
 }
 
 // Both sides shrink together, so one long name does not leave them lopsided.
